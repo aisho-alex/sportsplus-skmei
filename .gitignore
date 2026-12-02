@@ -1,0 +1,21 @@
+# Flutter/Dart build artifacts
+sportplus_flutter/build/
+sportplus_flutter/.dart_tool/
+sportplus_flutter/.idea/
+sportplus_flutter/*.iml
+
+# Generated reverse-engineering artifacts and tools
+reverse/jadx-*/
+reverse/apk-*/
+tools/
+
+# Python runtime and captured BLE sessions
+pc_ble/.venv/
+pc_ble/__pycache__/
+pc_ble/output/
+
+# Duplicate reference APK files
+original/candidates/
+
+# OS metadata
+.DS_Store

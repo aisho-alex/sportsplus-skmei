@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV_PY="$DIR/.venv/bin/python"
+
+if [[ ! -x "$VENV_PY" ]]; then
+    echo "error: local venv not found at $DIR/.venv" >&2
+    echo "see $DIR/README.md (Setup section)" >&2
+    exit 2
+fi
+
+exec "$VENV_PY" "$DIR/sportsplus_ble.py" "$@"
