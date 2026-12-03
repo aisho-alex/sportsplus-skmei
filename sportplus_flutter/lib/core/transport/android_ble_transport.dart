@@ -507,9 +507,8 @@ class AndroidBleTransport implements BleTransport {
     }
   }
 
-  /// Начальное чтение после подключения: заряд и будильники.
-  /// История автоматически не запрашивается — как в оригинале
-  /// (`session.md` §5).
+  /// Начальное чтение после подключения: заряд, текущая активность и
+  /// будильники. Полная история автоматически не запрашивается.
   Future<void> _postConnectRefresh() async {
     try {
       await _requestBattery();
@@ -517,6 +516,14 @@ class AndroidBleTransport implements BleTransport {
       _log(
         LogDirection.system,
         'Заряд батареи не получен: ${describeBleError(error)}',
+      );
+    }
+    try {
+      await _requestTodaySummary();
+    } catch (error) {
+      _log(
+        LogDirection.system,
+        'Текущая активность не получена: ${describeBleError(error)}',
       );
     }
     try {
@@ -1141,7 +1148,14 @@ class AndroidBleTransport implements BleTransport {
         ),
       ),
     );
-    await characteristic.write(frame, withoutResponse: false);
+    try {
+      await characteristic.write(frame, withoutResponse: false);
+    } catch (error) {
+      if (isGatt133Error(error)) {
+        _handleLinkLoss('Связь с часами потеряна (GATT 133)');
+      }
+      rethrow;
+    }
   }
 
   /// Запись кадра с ожиданием подходящего ответа; до [_maxAttempts]

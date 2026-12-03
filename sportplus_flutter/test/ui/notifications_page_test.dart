@@ -125,6 +125,9 @@ void main() {
     await tester.tap(find.widgetWithText(SwitchListTile, 'SMS'));
     await tester.pumpAndSettle();
     expect(controller.notificationSettings.sms, isTrue);
+
+    await controller.disconnect();
+    await tester.pump();
   });
 
   testWidgets('тумблер «Прочие приложения» переключает otherApps', (
@@ -147,6 +150,9 @@ void main() {
     expect(controller.notificationSettings.otherApps, isTrue);
     // Мессенджеры при этом остаются выключенными — категории разделены.
     expect(controller.notificationSettings.messengers, isFalse);
+
+    await controller.disconnect();
+    await tester.pump();
   });
 
   testWidgets('без Android-моста тумблеры звонков/SMS недоступны даже '
@@ -165,6 +171,9 @@ void main() {
     expect(controller.hasNotificationSource, isFalse);
     expect(tileFor('Входящие звонки').onChanged, isNull);
     expect(tileFor('SMS').onChanged, isNull);
+
+    await controller.disconnect();
+    await tester.pump();
   });
 
   testWidgets('карточка «Диагностика»: три кнопки и пояснение про 0x4D', (
@@ -234,5 +243,8 @@ void main() {
       ),
       isTrue,
     );
+
+    await controller.disconnect();
+    await tester.pump();
   });
 }

@@ -44,45 +44,46 @@ void main() {
   Future<AppStateSnapshot?> loadState() =>
       SharedPreferencesAppStateStore(preferences: preferences).load();
 
-  test('после перезапуска восстанавливаются последние часы и журнал', () async {
-    final firstTransport = FakeTransport();
-    final first = await initialize(firstTransport);
-    await first.connect(FakeTransport.device);
-    final entry = BleLogEntry(
-      timestamp: DateTime.utc(2026, 12, 3, 7, 15),
-      direction: LogDirection.watchToApp,
-      message: 'Сохранённый ответ часов',
-      detail: '13 64',
-    );
-    firstTransport.emit(LogEntryAdded(entry));
-    await pumpEventQueue();
+  test(
+    'после перезапуска часы и журнал восстанавливаются, соединение автоматическое',
+    () async {
+      final firstTransport = FakeTransport();
+      final first = await initialize(firstTransport);
+      await first.connect(FakeTransport.device);
+      final entry = BleLogEntry(
+        timestamp: DateTime.utc(2026, 12, 3, 7, 15),
+        direction: LogDirection.watchToApp,
+        message: 'Сохранённый ответ часов',
+        detail: '13 64',
+      );
+      firstTransport.emit(LogEntryAdded(entry));
+      await pumpEventQueue();
 
-    final beforeRestart = await loadState();
-    expect(beforeRestart!.lastDevice, FakeTransport.device);
-    expect(
-      beforeRestart.log.any((item) => item.message == entry.message),
-      isTrue,
-    );
+      final beforeRestart = await loadState();
+      expect(beforeRestart!.lastDevice, FakeTransport.device);
+      expect(
+        beforeRestart.log.any((item) => item.message == entry.message),
+        isTrue,
+      );
 
-    final secondTransport = FakeTransport();
-    final second = await initialize(secondTransport);
+      final secondTransport = FakeTransport();
+      final second = await initialize(secondTransport);
+      await pumpEventQueue();
 
-    expect(second.isConnected, isFalse);
-    expect(second.lastDevice, FakeTransport.device);
-    expect(second.lastDevice!.name, 'SKMEI 1301');
-    final restored = second.log.firstWhere(
-      (item) => item.message == entry.message,
-    );
-    expect(restored.timestamp, entry.timestamp);
-    expect(restored.direction, entry.direction);
-    expect(restored.detail, entry.detail);
-    expect(second.log.first.message, contains('Демо-режим'));
+      expect(second.isConnected, isTrue);
+      expect(second.lastDevice, FakeTransport.device);
+      expect(second.lastDevice!.name, 'SKMEI 1301');
+      final restored = second.log.firstWhere(
+        (item) => item.message == entry.message,
+      );
+      expect(restored.timestamp, entry.timestamp);
+      expect(restored.direction, entry.direction);
+      expect(restored.detail, entry.detail);
+      expect(second.log.first.message, contains('Демо-режим'));
 
-    await second.connect(second.lastDevice!);
-    await pumpEventQueue();
-    expect(second.isConnected, isTrue);
-    expect(secondTransport.connectCalls, 1);
-  });
+      expect(secondTransport.connectCalls, 1);
+    },
+  );
 
   test('явное отключение очищает привязку, но сохраняет журнал', () async {
     final transport = FakeTransport();

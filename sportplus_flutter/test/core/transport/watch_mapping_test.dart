@@ -361,6 +361,22 @@ void main() {
       );
     });
 
+    test('GATT 133 распознаётся как потеря связи', () {
+      final error = StateError(
+        'FlutterBluePlusException | writeCharacteristic | '
+        'android-code: 133 | GATT_ERROR',
+      );
+
+      expect(isGatt133Error(error), isTrue);
+      expect(describeBleError(error), contains('потеряна'));
+      expect(describeBleError(error), isNot(contains('StateError')));
+    });
+
+    test('другие ошибки не принимаются за GATT 133', () {
+      expect(isGatt133Error(StateError('GATT_ERROR 8')), isFalse);
+      expect(isGatt133Error(StateError('код 133 без GATT')), isFalse);
+    });
+
     test('прочее — fallback с исходным текстом', () {
       expect(
         describeBleError(StateError('weird'), fallback: 'Сбой'),

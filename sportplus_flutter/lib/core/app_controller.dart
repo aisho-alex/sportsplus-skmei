@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'app_state_store.dart';
 import 'commands/watch_command.dart';
+import 'connection/reconnect_coordinator.dart';
 import 'models/models.dart';
 import 'notifications/android_notification_bridge.dart';
 import 'notifications/notification_settings_store.dart';
@@ -14,6 +15,8 @@ import 'transport/ble_event.dart';
 import 'transport/ble_transport.dart';
 
 enum WatchLinkState { disconnected, scanning, connecting, connected }
+
+enum _ConnectionAttemptResult { succeeded, retry, stopped }
 
 /// Поля [NotificationSettings], которые пользователь менял в текущем сеансе.
 /// Нужны, чтобы завершившаяся позже загрузка не затёрла его изменения, но
@@ -38,6 +41,10 @@ class AppController extends ChangeNotifier {
     NotificationPermissions? notificationPermissions,
     NotificationSettingsStore? notificationSettingsStore,
     AppStateStore? appStateStore,
+    ReconnectBackoff? autoConnectBackoff,
+    ReconnectTimerFactory? autoConnectTimerFactory,
+    Duration statusRefreshInterval = const Duration(minutes: 5),
+    ReconnectTimerFactory? statusRefreshTimerFactory,
   }) => AppController._(
     transport,
     clock ?? DateTime.now,
@@ -46,6 +53,10 @@ class AppController extends ChangeNotifier {
     notificationPermissions ?? NotificationPermissions(),
     notificationSettingsStore,
     appStateStore,
+    autoConnectBackoff,
+    autoConnectTimerFactory,
+    statusRefreshInterval,
+    statusRefreshTimerFactory,
   );
 
   AppController._(
@@ -56,7 +67,17 @@ class AppController extends ChangeNotifier {
     this._notificationPermissions,
     this._settingsStore,
     this._appStateStore,
-  );
+    ReconnectBackoff? autoConnectBackoff,
+    ReconnectTimerFactory? autoConnectTimerFactory,
+    this._statusRefreshInterval,
+    ReconnectTimerFactory? statusRefreshTimerFactory,
+  ) : _autoConnects = ReconnectCoordinator(
+        backoff: autoConnectBackoff,
+        timerFactory: autoConnectTimerFactory,
+      ),
+      _statusRefreshTimerFactory =
+          statusRefreshTimerFactory ??
+          ((delay, callback) => Timer(delay, callback));
 
   static const int _maxLogEntries = 300;
 
@@ -67,6 +88,9 @@ class AppController extends ChangeNotifier {
   final NotificationPermissions _notificationPermissions;
   final NotificationSettingsStore? _settingsStore;
   final AppStateStore? _appStateStore;
+  final ReconnectCoordinator _autoConnects;
+  final Duration _statusRefreshInterval;
+  final ReconnectTimerFactory _statusRefreshTimerFactory;
 
   StreamSubscription<BleEvent>? _subscription;
   StreamSubscription<AndroidNotification>? _notificationSubscription;
@@ -93,6 +117,9 @@ class AppController extends ChangeNotifier {
   Future<void>? _appStateLoadFuture;
   Future<void> _settingsWrite = Future<void>.value();
   Future<void> _appStateWrite = Future<void>.value();
+  Timer? _statusRefreshTimer;
+  int _statusRefreshGeneration = 0;
+  bool _statusRequestInFlight = false;
   bool _connectionChanged = false;
   bool _logClearedBeforeRestore = false;
   bool _historyChanged = false;
@@ -134,7 +161,8 @@ class AppController extends ChangeNotifier {
   bool get notificationPermissionsSettingsRequired =>
       _notificationPermissionsSettingsRequired;
 
-  /// Запускает подписки и восстанавливает настройки, последние часы и журнал.
+  /// Запускает подписки, восстанавливает состояние и автоматически
+  /// подключается к сохранённым часам.
   Future<void> initialize() {
     if (_initialized) return _initializationFuture ?? Future<void>.value();
     _initialized = true;
@@ -145,6 +173,7 @@ class AppController extends ChangeNotifier {
       _settingsLoadFuture!,
     ]);
     _subscription = _transport.events.listen(_onEvent);
+    unawaited(_appStateLoadFuture!.then((_) => _autoConnectLastDevice()));
     final bridge = _notificationBridge;
     if (bridge != null) {
       _notificationSubscription = bridge.notifications.listen(
@@ -208,13 +237,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> connect(WatchDevice device) async {
-    if (_linkState == WatchLinkState.connected) return;
+    _autoConnects.cancel();
+    await _connect(device);
+  }
+
+  Future<_ConnectionAttemptResult> _connect(WatchDevice device) async {
+    if (_linkState == WatchLinkState.connected) {
+      return _ConnectionAttemptResult.succeeded;
+    }
     _connectionChanged = true;
     if (!await _ensurePermissions(
       _permissions.ensureConnectPermissions,
       'подключение к часам',
     )) {
-      return;
+      return _ConnectionAttemptResult.stopped;
     }
     _lastError = null;
     _linkState = WatchLinkState.connecting;
@@ -222,15 +258,45 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       await _transport.connect(device);
+      return _ConnectionAttemptResult.succeeded;
     } catch (error) {
       _linkState = WatchLinkState.disconnected;
       _connectedDevice = null;
       _lastError = 'Не удалось подключиться: $error';
       notifyListeners();
+      return _ConnectionAttemptResult.retry;
     }
   }
 
+  Future<void> _autoConnectLastDevice() async {
+    final device = _lastDevice;
+    if (device == null || _disposed || isConnected || isConnecting) return;
+    final result = await _connect(device);
+    if (result != _ConnectionAttemptResult.retry ||
+        _disposed ||
+        isConnected ||
+        isConnecting ||
+        _lastDevice?.id != device.id) {
+      return;
+    }
+    _autoConnects.start(device, _attemptAutoConnect);
+  }
+
+  Future<bool> _attemptAutoConnect(WatchDevice device, int generation) async {
+    if (generation != _autoConnects.generation ||
+        _disposed ||
+        isConnected ||
+        isConnecting ||
+        _lastDevice?.id != device.id) {
+      return true;
+    }
+    final result = await _connect(device);
+    return result != _ConnectionAttemptResult.retry;
+  }
+
   Future<void> disconnect() async {
+    _autoConnects.cancel();
+    _cancelStatusRefresh();
     _connectionChanged = true;
     if (_lastDevice != null) {
       _lastDevice = null;
@@ -261,7 +327,45 @@ class AppController extends ChangeNotifier {
       _fail('Сначала подключите часы');
       return false;
     }
-    return _send(const RequestWatchStatusCommand());
+    if (_statusRequestInFlight) return true;
+    _statusRequestInFlight = true;
+    try {
+      return await _send(const RequestWatchStatusCommand());
+    } finally {
+      _statusRequestInFlight = false;
+    }
+  }
+
+  void _scheduleStatusRefresh() {
+    _cancelStatusRefresh();
+    if (_disposed || !isConnected) return;
+    final generation = _statusRefreshGeneration;
+    _statusRefreshTimer = _statusRefreshTimerFactory(
+      _statusRefreshInterval,
+      () {
+        if (_disposed ||
+            !isConnected ||
+            generation != _statusRefreshGeneration) {
+          return;
+        }
+        _statusRefreshTimer = null;
+        unawaited(_runScheduledStatusRefresh(generation));
+      },
+    );
+  }
+
+  Future<void> _runScheduledStatusRefresh(int generation) async {
+    await requestWatchStatus();
+    if (_disposed || !isConnected || generation != _statusRefreshGeneration) {
+      return;
+    }
+    _scheduleStatusRefresh();
+  }
+
+  void _cancelStatusRefresh() {
+    _statusRefreshGeneration++;
+    _statusRefreshTimer?.cancel();
+    _statusRefreshTimer = null;
   }
 
   Future<bool> requestActivityHistory() async {
@@ -806,14 +910,17 @@ class AppController extends ChangeNotifier {
         }
         notifyListeners();
       case WatchConnected(:final device):
+        _autoConnects.cancel();
         _connectionChanged = true;
         _connectedDevice = device;
         _lastDevice = device;
         _linkState = WatchLinkState.connected;
         _lastError = null;
         _queueAppStateSave();
+        _scheduleStatusRefresh();
         notifyListeners();
       case WatchDisconnected():
+        _cancelStatusRefresh();
         _connectedDevice = null;
         _data = null;
         _linkState = WatchLinkState.disconnected;
@@ -883,6 +990,8 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _autoConnects.cancel();
+    _cancelStatusRefresh();
     _subscription?.cancel();
     _notificationSubscription?.cancel();
     unawaited(_transport.dispose());

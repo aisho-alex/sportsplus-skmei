@@ -170,6 +170,14 @@ final class BleTransportException implements Exception {
   String toString() => message;
 }
 
+/// Android иногда сообщает о разрыве только ошибкой записи GATT 133,
+/// без предшествующего события disconnected.
+bool isGatt133Error(Object error) {
+  final text = error.toString().toLowerCase();
+  return text.contains('133') &&
+      (text.contains('gatt_error') || text.contains('gatt error'));
+}
+
 /// Понятное пользователю описание ошибки BLE (разрешения, выключенный
 /// Bluetooth, таймауты).
 String describeBleError(Object error, {String fallback = 'Ошибка Bluetooth'}) {
@@ -191,6 +199,9 @@ String describeBleError(Object error, {String fallback = 'Ошибка Bluetooth
   if (text.contains('timed out') || text.contains('timeout')) {
     return 'Часы не отвечают (таймаут). Убедитесь, что они рядом '
         'и не подключены к другому устройству.';
+  }
+  if (isGatt133Error(error)) {
+    return 'Связь с часами потеряна (GATT 133). Выполняется переподключение.';
   }
   if (text.contains('not supported') || text.contains('unsupported')) {
     return 'BLE не поддерживается на этом устройстве.';

@@ -45,6 +45,9 @@ class FakeTransport implements BleTransport {
   final sentNotifications = <PushNotification>[];
   final sentCommands = <WatchCommand>[];
   Object? sendError;
+  Completer<void>? sendGate;
+  Object? connectError;
+  Completer<void>? connectGate;
   bool disposed = false;
   var startScanCalls = 0;
   var connectCalls = 0;
@@ -70,6 +73,10 @@ class FakeTransport implements BleTransport {
   @override
   Future<void> connect(WatchDevice device) async {
     connectCalls++;
+    final gate = connectGate;
+    if (gate != null) await gate.future;
+    final error = connectError;
+    if (error != null) throw error;
     emit(WatchConnected(device));
   }
 
@@ -80,9 +87,11 @@ class FakeTransport implements BleTransport {
 
   @override
   Future<void> send(WatchCommand command) async {
+    sentCommands.add(command);
+    final gate = sendGate;
+    if (gate != null) await gate.future;
     final error = sendError;
     if (error != null) throw error;
-    sentCommands.add(command);
   }
 
   @override

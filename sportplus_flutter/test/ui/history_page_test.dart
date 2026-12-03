@@ -60,7 +60,7 @@ void main() {
   testWidgets('графики, период, выбор дня и обновление работают вместе', (
     tester,
   ) async {
-    final (_, transport) = await pumpPage(tester, connected: true);
+    final (controller, transport) = await pumpPage(tester, connected: true);
     final days = <ActivityDay>[
       for (var index = 0; index < 15; index++)
         ActivityDay(
@@ -96,5 +96,8 @@ void main() {
     expect(transport.sentCommands.last, isA<RequestActivityHistoryCommand>());
     expect(find.text('История активности обновлена'), findsOneWidget);
     expect(find.byType(ActivityBarChart), findsNWidgets(2));
+
+    await controller.disconnect();
+    await tester.pump();
   });
 }
