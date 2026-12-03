@@ -140,7 +140,7 @@ void main() {
 
   group('независимые hex-векторы (литералы, не через buildFrame)', () {
     // Векторы пересчитаны вручную по алгоритму m1.e.u() (sum b[0..14] & 0xFF)
-    // и сверены с примерами reverse/protocol/outgoing.md.
+    // и сверены с эталонными кадрами Sports+.
     void expectFrame(Uint8List actual, List<int> expected) {
       expect(actual, orderedEquals(expected));
     }

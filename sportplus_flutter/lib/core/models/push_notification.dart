@@ -7,8 +7,7 @@ import '../protocol/push_messages.dart';
 /// Соответствует тройке `(appId, title, text)` оригинала
 /// (`NotificationService.java:29–77` → `y1.b.f(appId, title, text)`).
 /// Кодирование кадров — [PushMessages]; очередь, пауза 50 мс между
-/// текстовыми кадрами и отмена при разрыве — транспорт
-/// (`reverse/protocol/notifications.md` §2).
+/// текстовыми кадрами и отмена при разрыве — ответственность транспорта.
 class PushNotification {
   /// appId по умолчанию — 16 («прочие», opcode 0x80), как для неопознанных
   /// пакетов в оригинале (`notifications.md` §3).

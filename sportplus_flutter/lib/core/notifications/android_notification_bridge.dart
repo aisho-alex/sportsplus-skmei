@@ -5,7 +5,7 @@
 /// NotificationListenerService извлекает `android.title` и текст каскадом
 /// (`android.text` → `android.bigText` → MessagingStyle →
 /// `android.textLines` → `android.subText` → title) и маппит пакет на appId
-/// 0..16 по таблице оригинала (`reverse/protocol/notifications.md` §3);
+/// 0..16 по таблице Sports+;
 /// MAX (`ru.oneme.app`) явно отображён на appId 16 («прочие»). Здесь appId
 /// уже совпадает с [PushAppId], так что событие можно напрямую передавать в
 /// `PushMessages.notifyEvent` / `PushMessages.textFrames`.

@@ -12,9 +12,8 @@ import 'core/transport/transport_factory.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // Android-мост уведомлений подключаем только на Android: на Linux и в
-  // тестах platform-каналов нет, и создание моста привело бы к
-  // MissingPluginException.
+  // В тестах и на других платформах platform-каналов нет, поэтому мост
+  // уведомлений создаётся только на Android.
   final isAndroid = !kIsWeb && Platform.isAndroid;
   final controller = AppController(
     transport: createPlatformTransport(),

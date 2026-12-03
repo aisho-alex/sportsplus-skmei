@@ -8,8 +8,7 @@ import android.os.Build
 import android.provider.ContactsContract
 
 /**
- * Номер → display name контакта через `ContactsContract.PhoneLookup`
- * (`e/a.java:331-347` оригинала, `reverse/protocol/notifications.md` §1.2).
+ * Номер → display name контакта через `ContactsContract.PhoneLookup`.
  *
  * Без READ_CONTACTS (или при любой ошибке провайдера) возвращает `null` —
  * вызывающий код показывает сам номер, как оригинал.

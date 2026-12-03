@@ -19,9 +19,8 @@ import io.flutter.plugin.common.EventChannel
 /**
  * NotificationListenerService → Flutter.
  *
- * Воспроизводит разбор уведомлений оригинального Sports+
- * (`reverse/protocol/notifications.md` §1.1, §3): маппинг package name →
- * appId 0..16; текст извлекается каскадом (EXTRA_TEXT → EXTRA_BIG_TEXT →
+ * Выполняет маппинг package name → appId Sports+ 0..16; текст извлекается
+ * каскадом (EXTRA_TEXT → EXTRA_BIG_TEXT →
  * MessagingStyle → EXTRA_TEXT_LINES → EXTRA_SUB_TEXT → title), потому что
  * современные мессенджеры (MAX и др.) не всегда заполняют `android.text`.
  *
@@ -269,8 +268,7 @@ class NotificationBridgeService : NotificationListenerService() {
     }
 }
 
-/** Package name → appId Sports+ (`NotificationService.java:33–66`,
- * таблица — `reverse/protocol/notifications.md` §3). */
+/** Package name → appId Sports+. */
 object NotificationAppIds {
     const val INCOMING_CALL = 0
     const val SMS = 1

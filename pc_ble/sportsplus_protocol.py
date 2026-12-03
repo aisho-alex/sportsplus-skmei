@@ -1,20 +1,12 @@
 #!/usr/bin/env python3
 """Sports+ (Skmei) BLE protocol: 16-byte frames, builders, decoders.
 
-Byte-level port of the reverse-engineered protocol:
+Includes frame construction and checksum validation, named command builders,
+incremental response decoding and push-message fragmentation. The same wire
+format is implemented by ``sportplus_flutter/lib/core/protocol``.
 
-- frame/checksum: ``reverse/jadx-1.93.240823/sources/m1/e.java`` (``u()``,
-  lines 235-241) and ``m1/d.java:118-145``;
-- outgoing builders: ``m1/e.java`` and inline assembly in ``g1/f.java``,
-  ``m1/a.java``, ``MainActivity.java`` (see ``reverse/protocol/outgoing.md``);
-- incoming dispatch/parsers: ``m1/d.java`` and ``m1/c.java``
-  (see ``reverse/protocol/incoming.md``);
-- mirrors the verified Dart codec in
-  ``sportplus_flutter/lib/core/protocol``.
-
-Multi-byte integers are big-endian (``a2.a.t0``, ``a2/a.java:1551``:
-``(b[0]<<24 >>> 8) | ((b[1]<<8) & 0xFF00) | (b[2] & 0xFF)``), dates and
-times are BCD (decimal digits in hex nibbles).
+Multi-byte integers are big-endian; dates and times are BCD (decimal digits
+in hex nibbles).
 """
 
 from __future__ import annotations
@@ -392,8 +384,7 @@ def cmd_request_battery() -> bytes:
 def cmd_push_text(app_id: int, text: str) -> list[bytes]:
     """0x70+appId - push notification text, 13-byte packets (`y1/a.java:77-110`).
 
-    Termination mirrors the original queue (`y1/a.java:52-110`,
-    `reverse/protocol/outgoing.md` §6.2): a multi-packet message marks its
+    Termination follows the Sports+ queue: a multi-packet message marks its
     last data packet with packet number 0x13 instead of the number; a
     single-packet message (<= 13 bytes) goes out with number 0 followed by
     an empty terminator packet (0x13, no payload). A message consisting of

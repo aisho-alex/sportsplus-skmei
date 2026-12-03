@@ -1,5 +1,4 @@
-/// Чистые функции отображения между семантическими моделями приложения
-/// и подтверждённым протоколом Sports+ (см. `reverse/protocol/*.md`).
+/// Чистые функции отображения между моделями приложения и протоколом Sports+.
 ///
 /// Модуль не зависит от BLE-плагина, поэтому покрыт юнит-тестами.
 library;
@@ -113,8 +112,7 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
 
 /// Realtime-кадр 0x09 → снимок показателей.
 ///
-/// Единицы подтверждены (`reverse/protocol/data_semantics.md` §1,
-/// `MainActivity.java:1547–1548`): калории = сырое × 0.01 ккал,
+/// Единицы Sports+: калории = сырое × 0.01 ккал,
 /// дистанция = сырое × 0.01 км (1 ед. = 10 м).
 WatchData watchDataFromRealtime(RealtimePacket packet, DateTime recordedAt) =>
     WatchData(

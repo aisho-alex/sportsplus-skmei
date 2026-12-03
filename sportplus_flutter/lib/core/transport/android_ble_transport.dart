@@ -1,8 +1,7 @@
 /// Реальный BLE-транспорт часов Sports+ (Skmei) для Android на
 /// `flutter_blue_plus`.
 ///
-/// GATT и последовательность подключения воспроизводят оригинальное
-/// приложение (`reverse/protocol/session.md`): service 0xFFF0, запись в
+/// GATT и последовательность подключения Sports+: service 0xFFF0, запись в
 /// 0xFFF6, уведомления 0xFFF7; обмен начинается после подписки на 0xFFF7.
 /// Handshake — безопасное подмножество из `session.md` §10: установка
 /// времени (0x01, обязательный ack) и запрос конфигурации (0x62, запрос
@@ -82,8 +81,7 @@ class AndroidBleTransport implements BleTransport {
     }
   }
 
-  /// Сервис и характеристики подтверждены в APK
-  /// (`reverse/ANALYSIS_INDEX.md` §4): fff0 / запись fff6 / notify fff7.
+  /// Сервис и характеристики Sports+: fff0 / запись fff6 / notify fff7.
   static final Guid _serviceUuid = Guid('fff0');
   static final Guid _writeUuid = Guid('fff6');
   static final Guid _notifyUuid = Guid('fff7');

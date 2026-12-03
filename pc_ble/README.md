@@ -1,7 +1,7 @@
 # pc_ble — диагностика и протокол BLE Sports+/Skmei
 
 Самодостаточный Linux CLI на Python + Bleak/BlueZ для диагностики BLE и
-работы с реверс-инженерным протоколом Sports+ (16-байтные кадры):
+работы с протоколом Sports+ (16-байтные кадры):
 
 - сканирование с именем, MAC, RSSI, manufacturer data, service data и service UUID;
 - выбор устройства по `--address`, `--name`, `--index` или интерактивно;
@@ -22,10 +22,6 @@
   совпадает с Dart-кодеком `sportplus_flutter/lib/core/protocol` (проверено
   кросс-прогоном всех общих builder'ов).
 
-Источники протокола: `reverse/protocol/outgoing.md`, `incoming.md`,
-`session.md` и JADX-декомпиляция `reverse/jadx-1.93.240823/sources`
-(`m1/e.java`, `m1/d.java`, `m1/c.java`, `g1/f.java`).
-
 ## Требования
 
 - Linux с BlueZ и включённым адаптером;
@@ -45,7 +41,7 @@ bluetoothctl show
 ## Установка
 
 ```bash
-cd /media/alexander/data1/Embedded/Реверс/pc_ble
+cd pc_ble
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 chmod +x sportsplus-ble
@@ -56,7 +52,7 @@ chmod +x sportsplus-ble
 ## Быстрый старт
 
 ```bash
-cd /media/alexander/data1/Embedded/Реверс/pc_ble
+cd pc_ble
 
 # 1. Сканирование 15 секунд, вывод в терминал + JSON/TXT в output/
 ./sportsplus-ble scan --duration 15
@@ -143,9 +139,7 @@ cd /media/alexander/data1/Embedded/Реверс/pc_ble
 Configuration Descriptor), которую выполняет BlueZ/Bleak. Это не команда
 протокола часов. При `--watch 0` (по умолчанию) подписки и записи CCCD нет.
 
-## Профиль Sports+ из APK
-
-В декомпилированном APK видны:
+## Профиль Sports+
 
 - service UUID `0000fff0-0000-1000-8000-00805f9b34fb`;
 - characteristic `fff6` для записи;
@@ -153,7 +147,7 @@ Configuration Descriptor), которую выполняет BlueZ/Bleak. Это
 
 Все кадры протокола — ровно 16 байт: `b[0]` — opcode, `b[15]` — checksum
 (сумма байт 0..14 по модулю 256), даты/времена — BCD, многобайтовые целые —
-big-endian (`a2.a.t0`). Подробности — в `reverse/protocol/*.md`.
+big-endian.
 
 ## Протокольные команды (запись в часы)
 
@@ -204,10 +198,10 @@ big-endian (`a2.a.t0`). Подробности — в `reverse/protocol/*.md`.
 ./sportsplus-ble send push --app-id 16 --text "Hello" ...   # экспериментально
 ```
 
-Push (`0x70+appId`) повторяет фрагментацию оригинала: текст режется на пакеты
+Push (`0x70+appId`) использует фрагментацию Sports+: текст режется на пакеты
 по 13 байт (≤258 байт, ≤20 пакетов); у много-пакетного сообщения последний
 пакет несёт номер `0x13`, а одно-пакетное сообщение (≤13 байт) уходит кадром
-с номером 0 **плюс пустой терминатор** `b[1]=0x13` (`outgoing.md` §6.2).
+с номером 0 **плюс пустой терминатор** `b[1]=0x13`.
 
 `--wait SEC` (по умолчанию 5) — сколько слушать ответы после отправки;
 принятые кадры декодируются (батарея %, realtime, будильники, окна,

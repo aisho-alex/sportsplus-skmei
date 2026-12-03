@@ -1,20 +1,8 @@
-/// Push-уведомления телефон → часы (Sports+ 1.93.240823).
+/// Push-уведомления телефон → часы Sports+.
 ///
-/// Воспроизводит три исходящих механизма оригинала:
-/// - кадр-событие `0x4D` (`reverse/jadx-1.93.240823/sources/m1/e.java:55–62`,
-///   метод `g(int)`);
-/// - таблицу opcode текстовых кадров `0x70 + appId`
-///   (`reverse/jadx-1.93.240823/sources/y1/b.java:68`, массив
-///   `{112..127, -128}`, где `-128` — это байт `0x80`);
-/// - сборку строки «title:body», усечение и фрагментацию
-///   (`y1/b.java:206–264` метод `f(int, String, String)`,
-///   `androidx/appcompat/widget/v0.java:77–90` метод `d()`,
-///   `y1/a.java:52–110` — Runnable отправки).
-///
-/// Очередь сообщений, интервал 50 мс, ретраи и очистка при дисконнекте
-/// (`y1/a.java`) — забота транспорта; здесь только чистая сборка кадров.
-/// Подробное описание протокола: `reverse/protocol/notifications.md` §2,
-/// `reverse/protocol/outgoing.md` §6.
+/// Формирует кадр-событие `0x4D` и текстовые кадры `0x70 + appId`, включая
+/// сборку строки «title:body», усечение UTF-8 и фрагментацию. Очередь,
+/// интервал 50 мс и очистка при дисконнекте выполняются транспортом.
 library;
 
 import 'dart:convert';
@@ -48,8 +36,7 @@ const int kPushTitleMaxBytes = 48;
 /// Лимит суммарной длины title + body в байтах UTF-8 (`y1/b.java:235`).
 const int kPushMessageMaxBytes = 258;
 
-/// Коды приложений-источников уведомлений (`NotificationService.java:33–66`,
-/// таблица — `reverse/protocol/notifications.md` §3).
+/// Коды приложений-источников уведомлений Sports+.
 abstract final class PushAppId {
   static const int incomingCall = 0;
   static const int sms = 1;

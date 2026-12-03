@@ -1,8 +1,7 @@
 /// Направление записи в журнале обмена.
 enum LogDirection { appToWatch, watchToApp, system }
 
-/// Одна запись журнала BLE. Полезная нагрузка намеренно не описана,
-/// пока протокол не подтверждён реверс-инжинирингом.
+/// Одна запись журнала BLE с человекочитаемым сообщением и optional-деталями.
 class BleLogEntry {
   const BleLogEntry({
     required this.timestamp,

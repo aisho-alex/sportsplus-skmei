@@ -9,9 +9,8 @@ import android.telephony.SmsMessage
 /**
  * Входящие SMS → [NotificationEventHub] (appId 1).
  *
- * Воспроизводит `SmsReceiver.java:25-53` оригинала
- * (`reverse/protocol/notifications.md` §1.3): PDU декодируются по формату из
- * extras (default `3gpp`), из массива берутся адрес и тело **последнего**
+ * PDU декодируются по формату из extras (default `3gpp`), из массива
+ * берутся адрес и тело **последнего**
  * PDU (перезапись в цикле), пустой адрес/тело отбрасываются, имя контакта —
  * из PhoneLookup, если имени нет — сам номер.
  *
