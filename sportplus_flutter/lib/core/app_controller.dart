@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'app_state_store.dart';
 import 'commands/watch_command.dart';
 import 'models/models.dart';
 import 'notifications/android_notification_bridge.dart';
@@ -17,7 +18,14 @@ enum WatchLinkState { disconnected, scanning, connecting, connected }
 /// Поля [NotificationSettings], которые пользователь менял в текущем сеансе.
 /// Нужны, чтобы завершившаяся позже загрузка не затёрла его изменения, но
 /// при этом восстановила остальные сохранённые значения.
-enum _NotificationField { enabled, incomingCalls, sms, messengers, vibration }
+enum _NotificationField {
+  enabled,
+  incomingCalls,
+  sms,
+  messengers,
+  otherApps,
+  vibration,
+}
 
 /// Состояние приложения и единственная точка отправки команд в транспорт.
 /// UI не обращается к BLE напрямую и не зависит от конкретной реализации.
@@ -29,6 +37,7 @@ class AppController extends ChangeNotifier {
     BluetoothPermissions? bluetoothPermissions,
     NotificationPermissions? notificationPermissions,
     NotificationSettingsStore? notificationSettingsStore,
+    AppStateStore? appStateStore,
   }) => AppController._(
     transport,
     clock ?? DateTime.now,
@@ -36,6 +45,7 @@ class AppController extends ChangeNotifier {
     bluetoothPermissions ?? BluetoothPermissions(),
     notificationPermissions ?? NotificationPermissions(),
     notificationSettingsStore,
+    appStateStore,
   );
 
   AppController._(
@@ -45,6 +55,7 @@ class AppController extends ChangeNotifier {
     this._permissions,
     this._notificationPermissions,
     this._settingsStore,
+    this._appStateStore,
   );
 
   static const int _maxLogEntries = 300;
@@ -55,15 +66,18 @@ class AppController extends ChangeNotifier {
   final BluetoothPermissions _permissions;
   final NotificationPermissions _notificationPermissions;
   final NotificationSettingsStore? _settingsStore;
+  final AppStateStore? _appStateStore;
 
   StreamSubscription<BleEvent>? _subscription;
   StreamSubscription<AndroidNotification>? _notificationSubscription;
   final List<WatchDevice> _devices = <WatchDevice>[];
   final List<WatchAlarm> _alarms = <WatchAlarm>[];
   final List<BleLogEntry> _log = <BleLogEntry>[];
+  final List<ActivityDay> _activityHistory = <ActivityDay>[];
 
   WatchLinkState _linkState = WatchLinkState.disconnected;
   WatchDevice? _connectedDevice;
+  WatchDevice? _lastDevice;
   WatchData? _data;
   DateTime? _lastTimeSync;
   NotificationSettings _notificationSettings =
@@ -74,8 +88,15 @@ class AppController extends ChangeNotifier {
   String? _lastError;
   bool _initialized = false;
   bool _disposed = false;
+  Future<void>? _initializationFuture;
   Future<void>? _settingsLoadFuture;
+  Future<void>? _appStateLoadFuture;
   Future<void> _settingsWrite = Future<void>.value();
+  Future<void> _appStateWrite = Future<void>.value();
+  bool _connectionChanged = false;
+  bool _logClearedBeforeRestore = false;
+  bool _historyChanged = false;
+  bool _historyLoading = false;
   final Set<_NotificationField> _userChangedFields = <_NotificationField>{};
   bool? _notificationAccessGranted;
   bool _bluetoothSettingsRequired = false;
@@ -83,10 +104,13 @@ class AppController extends ChangeNotifier {
 
   WatchLinkState get linkState => _linkState;
   WatchDevice? get connectedDevice => _connectedDevice;
+  WatchDevice? get lastDevice => _lastDevice;
   List<WatchDevice> get discoveredDevices => List.unmodifiable(_devices);
   WatchData? get data => _data;
   DateTime? get lastTimeSync => _lastTimeSync;
   List<WatchAlarm> get alarms => List.unmodifiable(_alarms);
+  List<ActivityDay> get activityHistory => List.unmodifiable(_activityHistory);
+  bool get isActivityHistoryLoading => _historyLoading;
   NotificationSettings get notificationSettings => _notificationSettings;
   List<BleLogEntry> get log => List.unmodifiable(_log);
   String? get lastError => _lastError;
@@ -110,15 +134,16 @@ class AppController extends ChangeNotifier {
   bool get notificationPermissionsSettingsRequired =>
       _notificationPermissionsSettingsRequired;
 
-  /// Запускает подписки и асинхронную загрузку сохранённых настроек.
-  ///
-  /// Возвращённый Future завершается, когда настройки загружены (или
-  /// загрузка невозможна), — это позволяет тестам и композиционному корню
-  /// дождаться восстановления без гонки с первыми уведомлениями.
+  /// Запускает подписки и восстанавливает настройки, последние часы и журнал.
   Future<void> initialize() {
-    if (_initialized) return _settingsLoadFuture ?? Future<void>.value();
+    if (_initialized) return _initializationFuture ?? Future<void>.value();
     _initialized = true;
+    _appStateLoadFuture = _restoreAppState();
     _settingsLoadFuture = _restoreNotificationSettings();
+    _initializationFuture = Future.wait<void>(<Future<void>>[
+      _appStateLoadFuture!,
+      _settingsLoadFuture!,
+    ]);
     _subscription = _transport.events.listen(_onEvent);
     final bridge = _notificationBridge;
     if (bridge != null) {
@@ -142,7 +167,7 @@ class AppController extends ChangeNotifier {
         detail: _transport.isMock ? 'mock' : null,
       ),
     );
-    return _settingsLoadFuture!;
+    return _initializationFuture!;
   }
 
   Future<void> startScan() async {
@@ -184,6 +209,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> connect(WatchDevice device) async {
     if (_linkState == WatchLinkState.connected) return;
+    _connectionChanged = true;
     if (!await _ensurePermissions(
       _permissions.ensureConnectPermissions,
       'подключение к часам',
@@ -205,7 +231,15 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
-    if (_linkState == WatchLinkState.disconnected) return;
+    _connectionChanged = true;
+    if (_lastDevice != null) {
+      _lastDevice = null;
+      _queueAppStateSave();
+    }
+    if (_linkState == WatchLinkState.disconnected) {
+      notifyListeners();
+      return;
+    }
     try {
       await _transport.disconnect();
     } catch (error) {
@@ -228,6 +262,22 @@ class AppController extends ChangeNotifier {
       return false;
     }
     return _send(const RequestWatchStatusCommand());
+  }
+
+  Future<bool> requestActivityHistory() async {
+    if (!isConnected) {
+      _fail('Сначала подключите часы');
+      return false;
+    }
+    if (_historyLoading) return false;
+    _historyLoading = true;
+    notifyListeners();
+    try {
+      return await _send(const RequestActivityHistoryCommand());
+    } finally {
+      _historyLoading = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   /// Добавляет будильник или обновляет существующий с тем же id
@@ -473,7 +523,27 @@ class AppController extends ChangeNotifier {
   /// События, пришедшие без подключения или при выключенных уведомлениях,
   /// отбрасываются без буферизации: очередь «на потом» создавала бы
   /// рассинхрон с тем, что пользователь уже видел на телефоне.
+  ///
+  /// Отброшенные мостом события ([AndroidNotification.dropped]) и решения
+  /// фильтров журналируются (без текста сообщения — только package/appId),
+  /// чтобы по журналу было видно, где умирает уведомление. Отбросы «нет
+  /// подключения» не журналируются: при отключённых часах они зафлудили бы
+  /// журнал уведомлениями всех приложений.
   Future<void> _onSystemNotification(AndroidNotification event) async {
+    if (event.dropped) {
+      _appendLog(
+        BleLogEntry(
+          timestamp: _clock(),
+          direction: LogDirection.system,
+          message:
+              'Уведомление ${event.packageName} отброшено мостом '
+              '(${event.dropReason ?? 'без причины'})',
+          detail: 'appId ${event.appId}',
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     if (!isConnected) return;
     // Ждём восстановление настроек, иначе первое событие после запуска
     // фильтровалось бы по стартовым значениям (а не по сохранённым) и молча
@@ -484,14 +554,28 @@ class AppController extends ChangeNotifier {
     final settings = _notificationSettings;
     if (!settings.enabled) return;
     // Каждый источник фильтруется своим переключателем: звонки (appId 0) —
-    // incomingCalls, SMS (appId 1) — sms, мессенджеры (2..15) и «прочие»
-    // (16) — общим messengers.
+    // incomingCalls, SMS (appId 1) — sms, мессенджеры (2..15) — messengers,
+    // «прочие» (16, включая MAX) — otherApps.
     final allowed = switch (event.appId) {
       PushAppId.incomingCall => settings.incomingCalls,
       PushAppId.sms => settings.sms,
+      PushAppId.other => settings.otherApps,
       _ => settings.messengers,
     };
-    if (!allowed) return;
+    if (!allowed) {
+      _appendLog(
+        BleLogEntry(
+          timestamp: _clock(),
+          direction: LogDirection.system,
+          message:
+              'Уведомление ${event.packageName} пропущено: '
+              'категория выключена',
+          detail: 'appId ${event.appId}',
+        ),
+      );
+      notifyListeners();
+      return;
+    }
     try {
       await _transport.sendNotification(
         PushNotification(
@@ -500,6 +584,15 @@ class AppController extends ChangeNotifier {
           body: event.text,
         ),
       );
+      _appendLog(
+        BleLogEntry(
+          timestamp: _clock(),
+          direction: LogDirection.system,
+          message: 'Уведомление ${event.packageName} отправлено на часы',
+          detail: 'appId ${event.appId}',
+        ),
+      );
+      notifyListeners();
     } catch (error) {
       _fail(
         'Уведомление «${event.title.isEmpty ? event.text : event.title}» '
@@ -559,6 +652,9 @@ class AppController extends ChangeNotifier {
       messengers: _userChangedFields.contains(_NotificationField.messengers)
           ? current.messengers
           : null,
+      otherApps: _userChangedFields.contains(_NotificationField.otherApps)
+          ? current.otherApps
+          : null,
       vibration: _userChangedFields.contains(_NotificationField.vibration)
           ? current.vibration
           : null,
@@ -575,6 +671,7 @@ class AppController extends ChangeNotifier {
         _NotificationField.incomingCalls,
       if (before.sms != after.sms) _NotificationField.sms,
       if (before.messengers != after.messengers) _NotificationField.messengers,
+      if (before.otherApps != after.otherApps) _NotificationField.otherApps,
       if (before.vibration != after.vibration) _NotificationField.vibration,
     };
   }
@@ -605,8 +702,67 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> _restoreAppState() async {
+    final store = _appStateStore;
+    if (store == null) return;
+    try {
+      final loaded = await store.load();
+      if (_disposed || loaded == null) return;
+      if (!_connectionChanged) {
+        _lastDevice = loaded.lastDevice;
+      }
+      if (!_logClearedBeforeRestore && loaded.log.isNotEmpty) {
+        _log.addAll(loaded.log);
+        _trimLog();
+      }
+      if (!_historyChanged) {
+        _activityHistory
+          ..clear()
+          ..addAll(loaded.activityHistory);
+      }
+      notifyListeners();
+    } catch (error) {
+      if (_disposed) return;
+      debugPrint('Не удалось восстановить состояние приложения: $error');
+    }
+  }
+
+  void _queueAppStateSave() {
+    final store = _appStateStore;
+    if (store == null) return;
+    _appStateWrite = _appStateWrite.then((_) async {
+      await _appStateLoadFuture;
+      await _saveAppState(store);
+    });
+  }
+
+  Future<void> _saveAppState(AppStateStore store) async {
+    try {
+      await store.save(
+        AppStateSnapshot(
+          lastDevice: _lastDevice,
+          log: List.of(_log),
+          activityHistory: List.of(_activityHistory),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Не удалось сохранить состояние приложения: $error');
+      if (_disposed) return;
+      const message =
+          'Подключение и журнал не сохранены — после перезапуска последние '
+          'изменения могут быть потеряны. ';
+      final previous = _lastError;
+      _lastError = previous == null
+          ? '$message$error'
+          : '$previous $message$error';
+      notifyListeners();
+    }
+  }
+
   void clearLog() {
+    _logClearedBeforeRestore = true;
     _log.clear();
+    _queueAppStateSave();
     notifyListeners();
   }
 
@@ -629,6 +785,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _fail(String message) {
+    debugPrint(message);
     _lastError = message;
     notifyListeners();
   }
@@ -649,9 +806,12 @@ class AppController extends ChangeNotifier {
         }
         notifyListeners();
       case WatchConnected(:final device):
+        _connectionChanged = true;
         _connectedDevice = device;
+        _lastDevice = device;
         _linkState = WatchLinkState.connected;
         _lastError = null;
+        _queueAppStateSave();
         notifyListeners();
       case WatchDisconnected():
         _connectedDevice = null;
@@ -660,6 +820,14 @@ class AppController extends ChangeNotifier {
         notifyListeners();
       case WatchDataUpdated(:final data):
         _data = data;
+        notifyListeners();
+      case ActivityHistoryReceived(:final days):
+        _historyChanged = true;
+        _activityHistory
+          ..clear()
+          ..addAll(days)
+          ..sort((a, b) => a.date.compareTo(b.date));
+        _queueAppStateSave();
         notifyListeners();
       case WatchAlarmsReceived(:final alarms):
         _alarms
@@ -686,6 +854,11 @@ class AppController extends ChangeNotifier {
 
   void _appendLog(BleLogEntry entry) {
     _log.insert(0, entry);
+    _trimLog();
+    _queueAppStateSave();
+  }
+
+  void _trimLog() {
     if (_log.length > _maxLogEntries) {
       _log.removeRange(_maxLogEntries, _log.length);
     }

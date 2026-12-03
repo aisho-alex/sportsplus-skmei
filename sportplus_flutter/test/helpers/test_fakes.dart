@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:sportplus/core/app_state_store.dart';
 import 'package:sportplus/core/commands/watch_command.dart';
 import 'package:sportplus/core/models/models.dart';
 import 'package:sportplus/core/notifications/android_notification_bridge.dart';
@@ -131,10 +132,44 @@ class FakeNotificationSettingsStore implements NotificationSettingsStore {
   }
 }
 
+class FakeAppStateStore implements AppStateStore {
+  AppStateSnapshot? saved;
+  Object? loadError;
+  Object? saveError;
+  Completer<void>? loadGate;
+  var loadCalls = 0;
+  var saveCalls = 0;
+
+  @override
+  Future<AppStateSnapshot?> load() async {
+    loadCalls++;
+    final snapshot = saved;
+    final gate = loadGate;
+    if (gate != null) await gate.future;
+    final error = loadError;
+    if (error != null) throw error;
+    return snapshot;
+  }
+
+  @override
+  Future<void> save(AppStateSnapshot state) async {
+    saveCalls++;
+    final error = saveError;
+    if (error != null) throw error;
+    saved = AppStateSnapshot(
+      lastDevice: state.lastDevice,
+      log: List.of(state.log),
+      activityHistory: List.of(state.activityHistory),
+    );
+  }
+}
+
 AndroidNotification systemNotification({
   int appId = PushAppId.telegram,
   String title = 'Чат',
   String text = 'Привет',
+  bool dropped = false,
+  String? dropReason,
 }) {
   return AndroidNotification(
     appId: appId,
@@ -142,6 +177,8 @@ AndroidNotification systemNotification({
     text: text,
     packageName: 'org.telegram.messenger',
     postedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+    dropped: dropped,
+    dropReason: dropReason,
   );
 }
 

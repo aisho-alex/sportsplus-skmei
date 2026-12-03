@@ -6,6 +6,7 @@ library;
 
 import 'dart:async' show TimeoutException;
 
+import '../models/activity_day.dart';
 import '../models/notification_settings.dart';
 import '../models/watch_alarm.dart';
 import '../models/watch_data.dart';
@@ -34,15 +35,15 @@ int alarmWeekMask(WatchAlarm alarm) {
 /// (при записи в кадр идёт `id - 1`), поэтому стабильный id приложения —
 /// `watch-<slot+1>`.
 WatchAlarm watchAlarmFromPacket(AlarmPacket packet) => WatchAlarm(
-      id: '$kWatchAlarmIdPrefix${packet.id + 1}',
-      hour: packet.hour,
-      minute: packet.minute,
-      enabled: packet.weekMask & 0x80 != 0,
-      weekdays: {
-        for (var day = 1; day <= 7; day++)
-          if (packet.weekMask & (1 << (day - 1)) != 0) day,
-      },
-    );
+  id: '$kWatchAlarmIdPrefix${packet.id + 1}',
+  hour: packet.hour,
+  minute: packet.minute,
+  enabled: packet.weekMask & 0x80 != 0,
+  weekdays: {
+    for (var day = 1; day <= 7; day++)
+      if (packet.weekMask & (1 << (day - 1)) != 0) day,
+  },
+);
 
 /// Ищет 1-based слот часов для id будильника из UI.
 ///
@@ -89,7 +90,7 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
 /// звонок, бит 1 — SMS, биты 2..7 — QQ/WeChat/Twitter/Facebook/WhatsApp/
 /// Skype), [extendMask] — appId 8..15 (Mail/TikTok/Instagram/LINE/
 /// KakaoTalk/Telegram/Viber/LinkedIn), [otherMask] — только бит 1
-/// («прочие», appId 16).
+/// («прочие», appId 16 — MAX и приложения без своей категории).
 ///
 /// Вибрация в кадре 0x60 не передаётся (это настройка самих часов),
 /// поэтому в маски не входит.
@@ -106,7 +107,7 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
   return (
     defaultMask: defaultMask,
     extendMask: settings.messengers ? 0xFF : 0,
-    otherMask: settings.messengers ? 0x02 : 0,
+    otherMask: settings.otherApps ? 0x02 : 0,
   );
 }
 
@@ -130,14 +131,32 @@ WatchData watchDataFromSummary(
   SportSummary summary, {
   required int heartRate,
   required DateTime recordedAt,
-}) =>
-    WatchData(
-      steps: summary.steps,
-      calories: (summary.calorie * 0.01).round(),
-      distanceMeters: summary.distance * 10.0,
-      heartRate: heartRate,
-      recordedAt: recordedAt,
-    );
+}) => WatchData(
+  steps: summary.steps,
+  calories: (summary.calorie * 0.01).round(),
+  distanceMeters: summary.distance * 10.0,
+  heartRate: heartRate,
+  recordedAt: recordedAt,
+);
+
+ActivityDay activityDayFromSummary(
+  SportSummary summary, {
+  required DateTime today,
+}) {
+  final date =
+      summary.year != null && summary.month != null && summary.day != null
+      ? DateTime(summary.year!, summary.month!, summary.day!)
+      : DateTime(
+          today.year,
+          today.month,
+          today.day,
+        ).subtract(Duration(days: summary.dayIndex));
+  return ActivityDay(
+    date: date,
+    steps: summary.steps,
+    calories: (summary.calorie * 0.01).round(),
+  );
+}
 
 /// Ошибка BLE-транспорта с готовым пользовательским текстом.
 ///

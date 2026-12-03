@@ -63,3 +63,12 @@ final class RequestWatchStatusCommand extends WatchCommand {
   @override
   String get description => 'Запрос состояния часов';
 }
+
+final class RequestActivityHistoryCommand extends WatchCommand {
+  const RequestActivityHistoryCommand();
+
+  static const int dayCount = 15;
+
+  @override
+  String get description => 'Запрос истории активности за $dayCount дней';
+}

@@ -115,19 +115,76 @@ void main() {
   });
 
   test(
-    '«прочие» уведомления (appId 16) фильтруются тем же переключателем',
+    '«прочие» уведомления (appId 16, MAX) фильтруются переключателем '
+    'otherApps, а не messengers',
     () async {
       await connect();
-      bridge.emit(systemNotification(appId: PushAppId.other, title: 'Система'));
+      // Включённые мессенджеры не пропускают «прочие».
+      await enableMessengers();
+      bridge.emit(systemNotification(appId: PushAppId.other, title: 'MAX'));
       await pumpEventQueue();
       expect(transport.sentNotifications, isEmpty);
 
-      await enableMessengers();
-      bridge.emit(systemNotification(appId: PushAppId.other, title: 'Система'));
+      await controller.updateNotificationSettings(
+        controller.notificationSettings.copyWith(otherApps: true),
+      );
+      bridge.emit(systemNotification(appId: PushAppId.other, title: 'MAX'));
       await pumpEventQueue();
       expect(transport.sentNotifications.single.appId, PushAppId.other);
     },
   );
+
+  test('мессенджеры не зависят от переключателя otherApps', () async {
+    await connect();
+    await controller.updateNotificationSettings(
+      controller.notificationSettings.copyWith(otherApps: true),
+    );
+    bridge.emit(systemNotification());
+    await pumpEventQueue();
+    expect(transport.sentNotifications, isEmpty);
+
+    await enableMessengers();
+    bridge.emit(systemNotification());
+    await pumpEventQueue();
+    expect(transport.sentNotifications.single.appId, PushAppId.telegram);
+  });
+
+  test('dropped-событие моста журналируется и не уходит на часы', () async {
+    await connect();
+    await enableMessengers();
+    bridge.emit(
+      systemNotification(dropped: true, dropReason: 'blank_text'),
+    );
+    await pumpEventQueue();
+
+    expect(transport.sentNotifications, isEmpty);
+    final entry = controller.log.first;
+    expect(entry.message, contains('отброшено мостом'));
+    expect(entry.message, contains('blank_text'));
+    expect(entry.message, isNot(contains('Привет')));
+  });
+
+  test('отправка и отброс фильтром оставляют записи в журнале', () async {
+    await connect();
+    await enableMessengers();
+
+    bridge.emit(systemNotification());
+    await pumpEventQueue();
+    expect(
+      controller.log.first.message,
+      contains('отправлено на часы'),
+    );
+
+    bridge.emit(systemNotification(appId: PushAppId.other, title: 'MAX'));
+    await pumpEventQueue();
+    expect(
+      controller.log.first.message,
+      contains('категория выключена'),
+    );
+    // В журнал не попадает текст сообщения — только package/appId.
+    expect(controller.log.first.message, isNot(contains('MAX')));
+    expect(controller.log.first.detail, contains('appId'));
+  });
 
   test('звонок (appId 0) фильтруется переключателем incomingCalls', () async {
     await connect();

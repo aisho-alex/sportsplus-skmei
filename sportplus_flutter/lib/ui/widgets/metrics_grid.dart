@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/formatting.dart';
@@ -14,8 +16,13 @@ class MetricsGrid extends StatelessWidget {
       builder: (context, constraints) {
         final columns = constraints.maxWidth >= 760 ? 4 : 2;
         const spacing = 12.0;
-        final itemWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
+        // При старте/повороте вьюпорт может отдать нулевую ширину:
+        // без нижней границы itemWidth становился отрицательным и
+        // ронял layout (BoxConstraints(w=-6.0)).
+        final itemWidth = math.max(
+          0.0,
+          (constraints.maxWidth - spacing * (columns - 1)) / columns,
+        );
         final metrics = [
           _Metric(
             label: 'Шаги',

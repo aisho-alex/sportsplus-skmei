@@ -70,11 +70,13 @@ class SharedPreferencesNotificationSettingsStore
     final incomingCalls = read('incomingCalls');
     final sms = read('sms');
     final messengers = read('messengers');
+    final otherApps = read('otherApps');
     final vibration = read('vibration');
     if (enabled == null &&
         incomingCalls == null &&
         sms == null &&
         messengers == null &&
+        otherApps == null &&
         vibration == null) {
       throw const FormatException(
         'В настройках уведомлений нет известных полей',
@@ -90,6 +92,9 @@ class SharedPreferencesNotificationSettingsStore
       incomingCalls: incomingCalls ?? defaults.incomingCalls,
       sms: sms ?? defaults.sms,
       messengers: messengers ?? defaults.messengers,
+      // Поле появилось позже: в старых записях «прочие» (appId 16) шли
+      // вместе с мессенджерами, поэтому fallback — сохранённое messengers.
+      otherApps: otherApps ?? messengers ?? defaults.otherApps,
       vibration: vibration ?? defaults.vibration,
     );
   }
@@ -104,6 +109,7 @@ class SharedPreferencesNotificationSettingsStore
         'incomingCalls': settings.incomingCalls,
         'sms': settings.sms,
         'messengers': settings.messengers,
+        'otherApps': settings.otherApps,
         'vibration': settings.vibration,
       }),
     );

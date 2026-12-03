@@ -127,6 +127,28 @@ void main() {
     expect(controller.notificationSettings.sms, isTrue);
   });
 
+  testWidgets('тумблер «Прочие приложения» переключает otherApps', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()..accessGranted = true;
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+
+    await controller.connect(FakeTransport.device);
+    await tester.pumpAndSettle();
+
+    final tile = find.widgetWithText(SwitchListTile, 'Прочие приложения');
+    expect(tile, findsOneWidget);
+    expect(controller.notificationSettings.otherApps, isFalse);
+
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(controller.notificationSettings.otherApps, isTrue);
+    // Мессенджеры при этом остаются выключенными — категории разделены.
+    expect(controller.notificationSettings.messengers, isFalse);
+  });
+
   testWidgets('без Android-моста тумблеры звонков/SMS недоступны даже '
       'при подключении', (tester) async {
     final controller = await pumpPage(tester);

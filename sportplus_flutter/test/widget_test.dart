@@ -67,6 +67,34 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('История читается через mock и показывает оба графика', (
+    tester,
+  ) async {
+    final controller = createController();
+
+    await tester.pumpWidget(SportPlusApp(controller: controller));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Найти часы'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Подключить').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(NavigationDestination, 'История'));
+    await tester.pumpAndSettle();
+
+    expect(controller.activityHistory, hasLength(15));
+    expect(find.text('История активности'), findsOneWidget);
+    expect(find.byKey(const Key('Шаги-chart')), findsOneWidget);
+    expect(find.byKey(const Key('Калории-chart')), findsOneWidget);
+    expect(find.text('По дням'), findsOneWidget);
+
+    await tester.tap(find.text('Обновить'));
+    await tester.pumpAndSettle();
+    expect(find.text('История активности обновлена'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
   testWidgets('Широкая раскладка использует боковую навигацию', (tester) async {
     final controller = createController();
     tester.view.physicalSize = const Size(1440, 900);
@@ -97,7 +125,9 @@ void main() {
       await tester.tap(find.text('Подключить').first);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.widgetWithText(NavigationDestination, 'Будильники'));
+      await tester.tap(
+        find.widgetWithText(NavigationDestination, 'Будильники'),
+      );
       await tester.pumpAndSettle();
       return controller;
     }
@@ -132,8 +162,9 @@ void main() {
       controller.dispose();
     });
 
-    testWidgets('редактирование существующего обновляет, а не дублирует',
-        (tester) async {
+    testWidgets('редактирование существующего обновляет, а не дублирует', (
+      tester,
+    ) async {
       final controller = await connectAndOpenAlarms(tester);
       await addAlarmViaDialog(tester);
       final original = controller.alarms.single;
@@ -186,10 +217,7 @@ void main() {
       // Add-after-delete: слот переиспользуется, добавление работает.
       await addAlarmViaDialog(tester);
       expect(controller.alarms, hasLength(2));
-      expect(
-        controller.alarms.where((alarm) => alarm.enabled),
-        hasLength(1),
-      );
+      expect(controller.alarms.where((alarm) => alarm.enabled), hasLength(1));
 
       await tester.pumpWidget(const SizedBox.shrink());
       controller.dispose();

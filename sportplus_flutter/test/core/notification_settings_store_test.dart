@@ -27,6 +27,7 @@ void main() {
     incomingCalls: true,
     sms: true,
     messengers: false,
+    otherApps: true,
     vibration: false,
   );
 
@@ -34,7 +35,7 @@ void main() {
     expect(await store.load(), isNull);
   });
 
-  test('save/load сохраняет все пять полей', () async {
+  test('save/load сохраняет все шесть полей', () async {
     await store.save(settings);
 
     expect(await store.load(), settings);
@@ -54,6 +55,7 @@ void main() {
       'incomingCalls': true,
       'sms': true,
       'messengers': false,
+      'otherApps': true,
       'vibration': false,
     });
   });
@@ -67,7 +69,8 @@ void main() {
     final loaded = await store.load();
 
     // Стартовые значения только для отсутствующих полей; сама запись при
-    // чтении не переписывается.
+    // чтении не переписывается. otherApps без своего ключа наследует
+    // messengers (в старой схеме «прочие» шли вместе с мессенджерами).
     expect(
       loaded,
       const NotificationSettings(
@@ -75,6 +78,7 @@ void main() {
         incomingCalls: false,
         sms: false,
         messengers: true,
+        otherApps: true,
         vibration: true,
       ),
     );
@@ -103,9 +107,21 @@ void main() {
         incomingCalls: true,
         sms: false,
         messengers: true,
+        otherApps: true,
         vibration: false,
       ),
     );
+  });
+
+  test('явный otherApps в записи побеждает fallback на messengers', () async {
+    await preferences.setString(
+      SharedPreferencesNotificationSettingsStore.storageKey,
+      jsonEncode(<String, Object>{'messengers': true, 'otherApps': false}),
+    );
+
+    final loaded = await store.load();
+    expect(loaded!.messengers, isTrue);
+    expect(loaded.otherApps, isFalse);
   });
 
   test('неизвестная версия схемы отклоняется', () async {

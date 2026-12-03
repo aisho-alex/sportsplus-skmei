@@ -12,6 +12,17 @@ android {
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    packaging {
+        jniLibs {
+            // NDK strip в release превращает libdartjni.so в 24-байтовый стаб,
+            // из-за чего JniPlugin падает с UnsatisfiedLinkError и прерывает
+            // автоматическую регистрацию остальных плагинов
+            // (MissingPluginException на любой вызов). Стриппинг отключён
+            // и здесь, и для модуля :jni в android/build.gradle.kts.
+            keepDebugSymbols.add("**/libdartjni.so")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -30,6 +41,12 @@ android {
 
     buildTypes {
         release {
+            // AGP 9 включает R8 в release по умолчанию. Full-mode R8 вырезает
+            // части Flutter-плагинов (permission_handler: onAttachedToEngine,
+            // methodChannel), поэтому минификацию отключаем — надёжность
+            // регистрации плагинов важнее размера APK.
+            isMinifyEnabled = false
+            isShrinkResources = false
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")

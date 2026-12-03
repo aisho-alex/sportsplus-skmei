@@ -56,6 +56,7 @@ void main() {
     incomingCalls: true,
     sms: true,
     messengers: true,
+    otherApps: true,
     vibration: false,
   );
 
@@ -120,6 +121,7 @@ void main() {
         incomingCalls: true,
         sms: false,
         messengers: true,
+        otherApps: true,
         vibration: false,
       );
 
@@ -215,6 +217,7 @@ void main() {
         incomingCalls: false,
         sms: false,
         messengers: true,
+        otherApps: false,
         vibration: false,
       );
       store.saved = saved;

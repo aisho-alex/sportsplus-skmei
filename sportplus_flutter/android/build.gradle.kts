@@ -19,6 +19,18 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// NDK strip в release превращает libdartjni.so в 24-байтовый стаб (см.
+// подробности в app/build.gradle.kts) — отключаем его и на уровне модуля.
+subprojects {
+    if (name == "jni") {
+        plugins.withId("com.android.library") {
+            extensions.configure<com.android.build.gradle.LibraryExtension> {
+                packaging.jniLibs.keepDebugSymbols.add("**/libdartjni.so")
+            }
+        }
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }

@@ -1,4 +1,5 @@
 import '../commands/watch_command.dart';
+import '../models/activity_day.dart';
 import '../models/ble_log_entry.dart';
 import '../models/watch_alarm.dart';
 import '../models/watch_data.dart';
@@ -38,6 +39,12 @@ final class WatchDataUpdated extends BleEvent {
   const WatchDataUpdated(this.data);
 
   final WatchData data;
+}
+
+final class ActivityHistoryReceived extends BleEvent {
+  const ActivityHistoryReceived(this.days);
+
+  final List<ActivityDay> days;
 }
 
 final class WatchAlarmsReceived extends BleEvent {

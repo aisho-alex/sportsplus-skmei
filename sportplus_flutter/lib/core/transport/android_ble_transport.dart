@@ -27,6 +27,7 @@ import '../commands/watch_command.dart';
 import '../connection/reconnect_coordinator.dart';
 import '../connection/watch_connection_bridge.dart';
 import '../connection/watch_connection_service_coordinator.dart';
+import '../models/activity_day.dart';
 import '../models/ble_log_entry.dart';
 import '../models/push_notification.dart';
 import '../models/watch_alarm.dart';
@@ -106,7 +107,6 @@ class AndroidBleTransport implements BleTransport {
   final StreamController<BleEvent> _events =
       StreamController<BleEvent>.broadcast();
   final ProtocolParser _parser = ProtocolParser();
-  final SumSportAssembler _sumSport = SumSportAssembler();
   final Map<int, WatchAlarm> _alarmSlots = <int, WatchAlarm>{};
   final List<_PacketWaiter> _waiters = <_PacketWaiter>[];
   final WatchPushSupport _pushSupport = WatchPushSupport();
@@ -293,7 +293,6 @@ class AndroidBleTransport implements BleTransport {
     _alarmSlots.clear();
     _lastData = null;
     _parser.reset();
-    _sumSport.reset();
     _pushSupport.reset();
     _log(LogDirection.system, 'Подключение к «${device.name}»…');
 
@@ -631,7 +630,6 @@ class AndroidBleTransport implements BleTransport {
     _alarmSlots.clear();
     _lastData = null;
     _parser.reset();
-    _sumSport.reset();
     _pushSupport.reset();
     _log(LogDirection.system, 'Повторное подключение к «${device.name}»…');
     try {
@@ -668,7 +666,6 @@ class AndroidBleTransport implements BleTransport {
     await _adapterSub?.cancel();
     _adapterSub = null;
     _parser.reset();
-    _sumSport.reset();
     _pushSupport.reset();
     if (device != null && device.isConnected) {
       await _disconnectQuietly(device);
@@ -1009,6 +1006,16 @@ class AndroidBleTransport implements BleTransport {
             message: 'Состояние часов получено',
           ),
         );
+
+      case RequestActivityHistoryCommand():
+        await _requestActivityHistory();
+        _emit(
+          CommandCompleted(
+            command,
+            success: true,
+            message: 'История активности получена',
+          ),
+        );
     }
   }
 
@@ -1024,28 +1031,82 @@ class AndroidBleTransport implements BleTransport {
     );
   }
 
-  /// Сводка активности за сегодня (0x07, день 0) — два кадра, сборка
-  /// через [SumSportAssembler]. Результат идёт в общий снимок [WatchData].
-  Future<void> _requestTodaySummary() async {
+  Future<SportSummary?> _requestSportSummary(
+    int dayIndex,
+    String description,
+  ) async {
+    final assembler = SumSportAssembler();
     SportSummary? summary;
     await _exchange(
-      WatchCommands.requestSportSummary(0),
-      accept: (p) {
-        if (p is! SumSportPartPacket) return false;
-        summary = _sumSport.add(p) ?? summary;
+      WatchCommands.requestSportSummary(dayIndex),
+      accept: (packet) {
+        if (packet is UnknownPacket && packet.opcode == 0x87) {
+          return true;
+        }
+        if (packet is! SumSportPartPacket || packet.dayIndex != dayIndex) {
+          return false;
+        }
+        summary = assembler.add(packet) ?? summary;
         return summary != null;
       },
-      description: 'запрос сводки активности за сегодня',
+      description: description,
     );
-    final result = summary;
-    if (result != null) {
-      _lastData = watchDataFromSummary(
-        result,
-        heartRate: _lastData?.heartRate ?? 0,
-        recordedAt: _clock(),
+    return summary;
+  }
+
+  Future<void> _requestTodaySummary() async {
+    final result = await _requestSportSummary(
+      0,
+      'запрос сводки активности за сегодня',
+    );
+    if (result == null) return;
+    _lastData = watchDataFromSummary(
+      result,
+      heartRate: _lastData?.heartRate ?? 0,
+      recordedAt: _clock(),
+    );
+    _emit(WatchDataUpdated(_lastData!));
+  }
+
+  Future<void> _requestActivityHistory() async {
+    final today = _clock();
+    final history = <ActivityDay>[];
+    for (
+      var dayIndex = 0;
+      dayIndex < RequestActivityHistoryCommand.dayCount;
+      dayIndex++
+    ) {
+      final summary = await _requestSportSummary(
+        dayIndex,
+        'запрос истории активности: день $dayIndex',
       );
-      _emit(WatchDataUpdated(_lastData!));
+      history.add(
+        summary == null
+            ? ActivityDay(
+                date: DateTime(
+                  today.year,
+                  today.month,
+                  today.day,
+                ).subtract(Duration(days: dayIndex)),
+                steps: 0,
+                calories: 0,
+              )
+            : activityDayFromSummary(summary, today: today),
+      );
+      if (dayIndex == 0 && summary != null) {
+        _lastData = watchDataFromSummary(
+          summary,
+          heartRate: _lastData?.heartRate ?? 0,
+          recordedAt: _clock(),
+        );
+        _emit(WatchDataUpdated(_lastData!));
+      }
     }
+    _emit(ActivityHistoryReceived(history));
+    _log(
+      LogDirection.watchToApp,
+      'История активности получена: ${history.length} дней',
+    );
   }
 
   Future<void> _readAlarms() async {

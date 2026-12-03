@@ -92,6 +92,36 @@ void main() {
       expect(event.text, isEmpty);
       expect(event.packageName, isEmpty);
       expect(event.postedAt, DateTime.fromMillisecondsSinceEpoch(0));
+      expect(event.dropped, isFalse);
+      expect(event.dropReason, isNull);
+    });
+
+    test('dropped-событие декодируется с признаком и причиной', () async {
+      final bridge = AndroidNotificationBridge();
+      final received = <AndroidNotification>[];
+      final sub = bridge.notifications.listen(received.add);
+      await pumpEventQueue();
+
+      await messenger.handlePlatformMessage(
+        AndroidNotificationBridge.kEventsChannelName,
+        const StandardMethodCodec().encodeSuccessEnvelope(<String, Object?>{
+          'appId': PushAppId.other,
+          'title': '',
+          'text': '',
+          'packageName': 'ru.oneme.app',
+          'postedAtMillis': 1700000000000,
+          'dropped': true,
+          'dropReason': 'blank_text',
+        }),
+        (_) {},
+      );
+      await pumpEventQueue();
+
+      final event = received.single;
+      expect(event.dropped, isTrue);
+      expect(event.dropReason, 'blank_text');
+      expect(event.packageName, 'ru.oneme.app');
+      await sub.cancel();
     });
   });
 }

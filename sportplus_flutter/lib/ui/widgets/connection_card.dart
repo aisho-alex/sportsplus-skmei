@@ -17,6 +17,7 @@ class ConnectionCard extends StatelessWidget {
     final connecting = controller.isConnecting;
     final scanning = controller.isScanning;
     final device = controller.connectedDevice;
+    final lastDevice = controller.lastDevice;
 
     final status = switch (controller.linkState) {
       WatchLinkState.connected => 'Подключено',
@@ -32,7 +33,10 @@ class ConnectionCard extends StatelessWidget {
             ? 'Устанавливаем соединение'
             : 'Подключаем «${device.name}»',
       WatchLinkState.scanning => 'Ищем BLE-устройства рядом',
-      WatchLinkState.disconnected => 'Найдите часы и подключитесь для обмена',
+      WatchLinkState.disconnected =>
+        lastDevice == null
+            ? 'Найдите часы и подключитесь для обмена'
+            : 'Последние часы: «${lastDevice.name}»',
     };
 
     final gradientColors = connected
@@ -160,7 +164,18 @@ class ConnectionCard extends StatelessWidget {
                   icon: const Icon(Icons.close),
                   label: const Text('Отменить'),
                 )
-              else
+              else if (lastDevice != null && !scanning) ...[
+                FilledButton.icon(
+                  onPressed: () => controller.connect(lastDevice),
+                  icon: const Icon(Icons.bluetooth),
+                  label: const Text('Подключить снова'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openDevicePicker(context),
+                  icon: const Icon(Icons.bluetooth_searching),
+                  label: const Text('Найти часы'),
+                ),
+              ] else
                 FilledButton.icon(
                   onPressed: () => _openDevicePicker(context),
                   icon: const Icon(Icons.bluetooth_searching),

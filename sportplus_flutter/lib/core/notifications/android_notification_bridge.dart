@@ -2,10 +2,12 @@
 ///
 /// Android-сторона — `NotificationBridgeService`
 /// (`android/app/src/main/kotlin/com/sportplus/sportplus/NotificationBridgeService.kt`):
-/// NotificationListenerService извлекает `android.title`/`android.text` и
-/// package name и маппит пакет на appId 0..16 по таблице оригинала
-/// (`reverse/protocol/notifications.md` §3). Здесь appId уже совпадает с
-/// [PushAppId], так что событие можно напрямую передавать в
+/// NotificationListenerService извлекает `android.title` и текст каскадом
+/// (`android.text` → `android.bigText` → MessagingStyle →
+/// `android.textLines` → `android.subText` → title) и маппит пакет на appId
+/// 0..16 по таблице оригинала (`reverse/protocol/notifications.md` §3);
+/// MAX (`ru.oneme.app`) явно отображён на appId 16 («прочие»). Здесь appId
+/// уже совпадает с [PushAppId], так что событие можно напрямую передавать в
 /// `PushMessages.notifyEvent` / `PushMessages.textFrames`.
 ///
 /// Ограничения:
@@ -19,6 +21,8 @@
 ///   `NotificationPermissions.ensureCallPermissions`), appId 1 (SMS) —
 ///   манифестный `SmsReceiver`; у обоих `packageName` синтетический
 ///   (`sportplus.telephony.call` / `sportplus.telephony.sms`);
+/// - отброшенные мостом уведомления от отслеживаемых пакетов приходят с
+///   `dropped = true` и причиной в `dropReason` — для журнала диагностики;
 /// - отправка на часы (0x4D + текстовые кадры) — забота вызывающего кода,
 ///   мост только доставляет события.
 library;
@@ -35,6 +39,8 @@ class AndroidNotification {
     required this.text,
     required this.packageName,
     required this.postedAt,
+    this.dropped = false,
+    this.dropReason,
   });
 
   /// Код приложения-источника, 0..16 — константы [PushAppId].
@@ -43,7 +49,10 @@ class AndroidNotification {
   /// `android.title`; может быть пустым (кроме WhatsApp — там фильтруется).
   final String title;
 
-  /// `android.text`; пустым не бывает — такие уведомления отфильтрованы.
+  /// Текст уведомления, извлечённый каскадом (EXTRA_TEXT → EXTRA_BIG_TEXT →
+  /// MessagingStyle → EXTRA_TEXT_LINES → EXTRA_SUB_TEXT → title). У
+  /// доставляемых событий пустым не бывает — такие отфильтрованы мостом;
+  /// у [dropped]-событий пуст.
   final String text;
 
   /// Пакет-источник уведомления.
@@ -51,6 +60,13 @@ class AndroidNotification {
 
   /// Время публикации уведомления системой.
   final DateTime postedAt;
+
+  /// `true` — мост отбросил уведомление (см. [dropReason]). Такие события
+  /// только журналируются и на часы не отправляются.
+  final bool dropped;
+
+  /// Причина отброса: `ongoing`, `group_summary` или `blank_text`.
+  final String? dropReason;
 
   factory AndroidNotification.fromMap(Map<Object?, Object?> map) {
     return AndroidNotification(
@@ -61,13 +77,15 @@ class AndroidNotification {
       postedAt: DateTime.fromMillisecondsSinceEpoch(
         (map['postedAtMillis'] as int?) ?? 0,
       ),
+      dropped: map['dropped'] as bool? ?? false,
+      dropReason: map['dropReason'] as String?,
     );
   }
 
   @override
   String toString() =>
       'AndroidNotification(appId: $appId, package: $packageName, '
-      'title: $title)';
+      'title: $title, dropped: $dropped)';
 }
 
 /// Typed-контракт источника системных уведомлений для контроллера.

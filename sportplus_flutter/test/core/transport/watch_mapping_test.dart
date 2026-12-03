@@ -157,6 +157,7 @@ void main() {
           incomingCalls: true,
           sms: true,
           messengers: true,
+          otherApps: true,
           vibration: true,
         ),
       );
@@ -170,6 +171,7 @@ void main() {
           incomingCalls: true,
           sms: true,
           messengers: false,
+          otherApps: false,
           vibration: true,
         ),
       );
@@ -179,19 +181,37 @@ void main() {
       );
     });
 
-    test('мессенджеры поднимают биты 2..7, extend и «прочие»', () {
+    test('мессенджеры поднимают биты 2..7 и extend, но не «прочие»', () {
       final masks = notificationMasks(
         const NotificationSettings(
           enabled: true,
           incomingCalls: false,
           sms: false,
           messengers: true,
+          otherApps: false,
           vibration: false,
         ),
       );
       expect(
         (masks.defaultMask, masks.extendMask, masks.otherMask),
-        (0xFC, 0xFF, 0x02),
+        (0xFC, 0xFF, 0),
+      );
+    });
+
+    test('прочие (otherApps) поднимают только otherMask', () {
+      final masks = notificationMasks(
+        const NotificationSettings(
+          enabled: true,
+          incomingCalls: false,
+          sms: false,
+          messengers: false,
+          otherApps: true,
+          vibration: true,
+        ),
+      );
+      expect(
+        (masks.defaultMask, masks.extendMask, masks.otherMask),
+        (0, 0, 0x02),
       );
     });
 
@@ -202,6 +222,7 @@ void main() {
           incomingCalls: true,
           sms: false,
           messengers: false,
+          otherApps: false,
           vibration: true,
         ),
       );
@@ -218,6 +239,7 @@ void main() {
           incomingCalls: false,
           sms: true,
           messengers: false,
+          otherApps: false,
           vibration: true,
         ),
       );
@@ -267,6 +289,50 @@ void main() {
       expect(data.calories, 401); // 400.5 округляется
       expect(data.distanceMeters, closeTo(6500.0, 1e-9));
       expect(data.heartRate, 65);
+    });
+  });
+
+  group('история активности из сводки 0x07', () {
+    test('использует дату из ответа и переводит калории в ккал', () {
+      const summary = SportSummary(
+        dayIndex: 3,
+        year: 2026,
+        month: 11,
+        day: 29,
+        steps: 7654,
+        calorie: 31490,
+        distance: 0,
+        sportTime: 0,
+      );
+
+      final day = activityDayFromSummary(
+        summary,
+        today: DateTime(2026, 12, 3, 18),
+      );
+
+      expect(day.date, DateTime(2026, 11, 29));
+      expect(day.steps, 7654);
+      expect(day.calories, 315);
+    });
+
+    test('при нулевой дате вычисляет её по индексу дня', () {
+      const summary = SportSummary(
+        dayIndex: 3,
+        year: null,
+        month: null,
+        day: null,
+        steps: 100,
+        calorie: 500,
+        distance: 0,
+        sportTime: 0,
+      );
+
+      final day = activityDayFromSummary(
+        summary,
+        today: DateTime(2026, 12, 3, 18),
+      );
+
+      expect(day.date, DateTime(2026, 11, 30));
     });
   });
 

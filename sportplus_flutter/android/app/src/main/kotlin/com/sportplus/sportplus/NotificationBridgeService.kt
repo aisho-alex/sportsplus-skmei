@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -19,8 +20,10 @@ import io.flutter.plugin.common.EventChannel
  * NotificationListenerService → Flutter.
  *
  * Воспроизводит разбор уведомлений оригинального Sports+
- * (`reverse/protocol/notifications.md` §1.1, §3): только `android.title` +
- * `android.text`, маппинг package name → appId 0..16.
+ * (`reverse/protocol/notifications.md` §1.1, §3): маппинг package name →
+ * appId 0..16; текст извлекается каскадом (EXTRA_TEXT → EXTRA_BIG_TEXT →
+ * MessagingStyle → EXTRA_TEXT_LINES → EXTRA_SUB_TEXT → title), потому что
+ * современные мессенджеры (MAX и др.) не всегда заполняют `android.text`.
  *
  * Дополнительно сервис — хозяин прослушки входящих звонков (appId 0):
  * PhoneStateListener для API ≥ 28 (`y1/d.java` оригинала) и динамический
@@ -155,19 +158,28 @@ class NotificationBridgeService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
+        val appId = NotificationAppIds.forPackage(sbn.packageName)
         val flags = notification.flags
         // Оригинал этих фильтров не делает, но без них на часы уходят
         // «вечные» уведомления (foreground-сервисы, медиаплееры) и
         // дубликаты от group summary.
-        if (flags and Notification.FLAG_ONGOING_EVENT != 0) return
-        if (flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (flags and Notification.FLAG_ONGOING_EVENT != 0) {
+            postDropped(sbn, appId, "ongoing")
+            return
+        }
+        if (flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+            postDropped(sbn, appId, "group_summary")
+            return
+        }
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val text = extractText(extras, title)
         // Пустой content в оригинале отбрасывает сообщение (y1/b.java:209).
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            postDropped(sbn, appId, "blank_text")
+            return
+        }
 
-        val appId = NotificationAppIds.forPackage(sbn.packageName)
         // Фильтры содержимого оригинала (NotificationService.java:33–66).
         if (appId == NotificationAppIds.QQ && title == "“QQ”正在运行") return
         if (appId == NotificationAppIds.WHATSAPP && title.isBlank()) return
@@ -179,6 +191,62 @@ class NotificationBridgeService : NotificationListenerService() {
                 "text" to text,
                 "packageName" to sbn.packageName,
                 "postedAtMillis" to sbn.postTime,
+            ),
+        )
+    }
+
+    /**
+     * Каскад извлечения текста. MAX (`ru.oneme.app`) и другие современные
+     * мессенджеры публикуют MessagingStyle-уведомления, где `android.text`
+     * не заполнен, — по одному EXTRA_TEXT такие сообщения терялись.
+     */
+    private fun extractText(extras: Bundle, title: String): String {
+        extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        messagingStyleText(extras)?.let { return it }
+        extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString("\n") { it.toString() }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+        extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        return title
+    }
+
+    /** Последнее непустое сообщение MessagingStyle (`android.messages`). */
+    @Suppress("DEPRECATION")
+    private fun messagingStyleText(extras: Bundle): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return null
+        val messages = Notification.MessagingStyle.Message.getMessagesFromBundleArray(
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES),
+        )
+        for (i in messages.indices.reversed()) {
+            val text = messages[i].text?.toString()?.takeIf { it.isNotBlank() }
+            if (text != null) return text
+        }
+        return null
+    }
+
+    /**
+     * Диагностика отброшенных уведомлений — только для отслеживаемых
+     * пакетов (маппированные мессенджеры и MAX), чтобы журнал не тонул в
+     * системном шуме. Событие помечено `dropped`: Dart его журналирует,
+     * но на часы не отправляет.
+     */
+    private fun postDropped(sbn: StatusBarNotification, appId: Int, reason: String) {
+        if (!NotificationAppIds.isDiagnosticPackage(sbn.packageName)) return
+        NotificationEventHub.post(
+            mapOf(
+                "appId" to appId,
+                "title" to "",
+                "text" to "",
+                "packageName" to sbn.packageName,
+                "postedAtMillis" to sbn.postTime,
+                "dropped" to true,
+                "dropReason" to reason,
             ),
         )
     }
@@ -234,6 +302,11 @@ object NotificationAppIds {
         "com.microsoft.office.outlook",
     )
 
+    /** MAX (мессенджер VK). Своей иконки у часов нет — слот «прочие». */
+    private val maxPackages = setOf(
+        "ru.oneme.app",
+    )
+
     fun forPackage(packageName: String): Int = when (packageName) {
         "com.tencent.mobileqq" -> QQ
         "com.tencent.mm" -> WE_CHAT
@@ -248,11 +321,20 @@ object NotificationAppIds {
         "org.telegram.messenger" -> TELEGRAM
         "com.viber.voip" -> VIBER
         "com.linkedin.android" -> LINKED_IN
+        in maxPackages -> OTHER
         else -> when {
             packageName in mailPackages || packageName.contains("mail") -> EMAIL
             else -> OTHER
         }
     }
+
+    /**
+     * Пакеты, чьи отброшенные уведомления журналируются: маппированные
+     * приложения (appId 0..15) и MAX — формально он OTHER, но отслеживается
+     * явно, иначе его отбросы были бы неотличимы от системного шума.
+     */
+    fun isDiagnosticPackage(packageName: String): Boolean =
+        forPackage(packageName) != OTHER || packageName in maxPackages
 }
 
 /**

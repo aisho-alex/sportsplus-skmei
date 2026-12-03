@@ -123,6 +123,16 @@ class NotificationsPage extends StatelessWidget {
                     ),
                     const Divider(),
                     _ToggleTile(
+                      icon: Icons.apps_outlined,
+                      title: 'Прочие приложения',
+                      subtitle: 'MAX и приложения без своей категории на часах',
+                      value: settings.otherApps,
+                      enabled: detailsEnabled,
+                      onChanged: (value) =>
+                          _apply(settings.copyWith(otherApps: value)),
+                    ),
+                    const Divider(),
+                    _ToggleTile(
                       icon: Icons.vibration,
                       title: 'Вибрация',
                       subtitle: 'Вибрировать при уведомлении',

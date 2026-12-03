@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/app_controller.dart';
 import 'app_scope.dart';
 import 'pages/alarms_page.dart';
+import 'pages/history_page.dart';
 import 'pages/log_page.dart';
 import 'pages/notifications_page.dart';
 import 'pages/overview_page.dart';
@@ -18,6 +19,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   static const _tabs = [
     _Tab('Обзор', Icons.dashboard_outlined, Icons.dashboard),
+    _Tab('История', Icons.query_stats_outlined, Icons.query_stats),
     _Tab('Будильники', Icons.alarm_outlined, Icons.alarm),
     _Tab('Уведомления', Icons.notifications_none, Icons.notifications),
     _Tab('Журнал', Icons.receipt_long_outlined, Icons.receipt_long),
@@ -91,9 +93,10 @@ class _HomeShellState extends State<HomeShell> {
     final pages = [
       OverviewPage(
         controller: controller,
-        onOpenAlarms: () => _select(1),
-        onOpenLog: () => _select(3),
+        onOpenAlarms: () => _select(2),
+        onOpenLog: () => _select(4),
       ),
+      HistoryPage(controller: controller),
       AlarmsPage(controller: controller),
       NotificationsPage(controller: controller),
       LogPage(controller: controller),

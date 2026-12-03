@@ -5,6 +5,7 @@ class NotificationSettings {
     required this.incomingCalls,
     required this.sms,
     required this.messengers,
+    required this.otherApps,
     required this.vibration,
   });
 
@@ -16,12 +17,18 @@ class NotificationSettings {
       incomingCalls = false,
       sms = false,
       messengers = false,
+      otherApps = false,
       vibration = true;
 
   final bool enabled;
   final bool incomingCalls;
   final bool sms;
+
+  /// Мессенджеры с собственной иконкой на часах (appId 2..15).
   final bool messengers;
+
+  /// «Прочие» приложения без своей категории (appId 16) — MAX, банки и т.п.
+  final bool otherApps;
   final bool vibration;
 
   NotificationSettings copyWith({
@@ -29,6 +36,7 @@ class NotificationSettings {
     bool? incomingCalls,
     bool? sms,
     bool? messengers,
+    bool? otherApps,
     bool? vibration,
   }) {
     return NotificationSettings(
@@ -36,6 +44,7 @@ class NotificationSettings {
       incomingCalls: incomingCalls ?? this.incomingCalls,
       sms: sms ?? this.sms,
       messengers: messengers ?? this.messengers,
+      otherApps: otherApps ?? this.otherApps,
       vibration: vibration ?? this.vibration,
     );
   }
@@ -47,10 +56,17 @@ class NotificationSettings {
         other.incomingCalls == incomingCalls &&
         other.sms == sms &&
         other.messengers == messengers &&
+        other.otherApps == otherApps &&
         other.vibration == vibration;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(enabled, incomingCalls, sms, messengers, vibration);
+  int get hashCode => Object.hash(
+    enabled,
+    incomingCalls,
+    sms,
+    messengers,
+    otherApps,
+    vibration,
+  );
 }

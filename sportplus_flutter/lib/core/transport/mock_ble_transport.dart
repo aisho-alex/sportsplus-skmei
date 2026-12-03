@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../commands/watch_command.dart';
 import '../formatting.dart';
+import '../models/activity_day.dart';
 import '../models/ble_log_entry.dart';
 import '../models/push_notification.dart';
 import '../models/watch_data.dart';
@@ -49,6 +50,7 @@ class MockBleTransport implements BleTransport {
   Timer? _dataTimer;
   WatchDevice? _connectedDevice;
   WatchData? _data;
+  List<ActivityDay>? _activityHistory;
   bool _scanning = false;
   bool _connecting = false;
   int _dataTick = 0;
@@ -110,6 +112,8 @@ class MockBleTransport implements BleTransport {
       );
       _data = _initialData();
       _emit(WatchDataUpdated(_data!));
+      _activityHistory = _initialHistory(_data!);
+      _emit(ActivityHistoryReceived(_activityHistory!));
       _dataTick = 0;
       _dataTimer = Timer.periodic(dataInterval, (_) => _pushActivity());
     });
@@ -243,6 +247,19 @@ class MockBleTransport implements BleTransport {
             message: 'Состояние получено',
           ),
         );
+      case RequestActivityHistoryCommand():
+        final history = _activityHistory;
+        if (history != null) {
+          _emit(ActivityHistoryReceived(history));
+        }
+        _log(LogDirection.watchToApp, 'История активности передана приложению');
+        _emit(
+          CommandCompleted(
+            command,
+            success: true,
+            message: 'История активности получена',
+          ),
+        );
     }
   }
 
@@ -255,6 +272,32 @@ class MockBleTransport implements BleTransport {
       heartRate: 72 + _random.nextInt(10),
       recordedAt: _clock(),
     );
+  }
+
+  List<ActivityDay> _initialHistory(WatchData current) {
+    final now = _clock();
+    final firstDate = DateTime(now.year, now.month, now.day).subtract(
+      const Duration(days: RequestActivityHistoryCommand.dayCount - 1),
+    );
+    final history = <ActivityDay>[];
+    for (
+      var index = 0;
+      index < RequestActivityHistoryCommand.dayCount;
+      index++
+    ) {
+      final isToday = index == RequestActivityHistoryCommand.dayCount - 1;
+      final steps = isToday
+          ? current.steps
+          : 3200 + ((index * 1703 + _random.nextInt(1600)) % 9200);
+      history.add(
+        ActivityDay(
+          date: firstDate.add(Duration(days: index)),
+          steps: steps,
+          calories: isToday ? current.calories : (steps * 0.041).round(),
+        ),
+      );
+    }
+    return history;
   }
 
   void _pushActivity() {
@@ -270,6 +313,14 @@ class MockBleTransport implements BleTransport {
       recordedAt: _clock(),
     );
     _emit(WatchDataUpdated(_data!));
+    final history = _activityHistory;
+    if (history != null && history.isNotEmpty) {
+      history[history.length - 1] = ActivityDay(
+        date: history.last.date,
+        steps: steps,
+        calories: _data!.calories,
+      );
+    }
     _dataTick++;
     if (_dataTick % 5 == 0) {
       _log(
