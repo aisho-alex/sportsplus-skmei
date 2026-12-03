@@ -7,9 +7,9 @@
 /// времени (0x01, обязательный ack) и запрос конфигурации (0x62, запрос
 /// без записи). Профиль пользователя (0x02), цель шагов (0x0B), единицы
 /// (0x0F) и формат времени (0x37) при подключении НЕ отправляются, чтобы
-/// не перезаписывать настройки часов. Ответ 0x62 задаёт режим push:
-/// текстовые кадры отправляются только при `messagePush == true`, иначе
-/// только звуковое событие 0x4D (см. [WatchPushSupport]).
+/// не перезаписывать настройки часов. Ответ 0x62 задаёт режим push: при
+/// `messagePush == true` и для нулевого эхо Skmei отправляются текстовые кадры;
+/// при достоверном false или отсутствии ответа — только событие 0x4D.
 ///
 /// Непреднамеренный разрыв связи запускает автоматическое переподключение
 /// к последним часам ([ReconnectCoordinator]): первая попытка примерно
@@ -119,6 +119,7 @@ class AndroidBleTransport implements BleTransport {
   BluetoothDevice? _device;
   BluetoothCharacteristic? _writeChar;
   WatchData? _lastData;
+  DateTime? _connectedAt;
 
   /// Последние часы, к которым подключался пользователь. Переживает
   /// непреднамеренный разрыв и используется для автопереподключения;
@@ -424,6 +425,7 @@ class AndroidBleTransport implements BleTransport {
     if (generation != _connectGeneration) return;
     _ready = true;
     _autoReconnect = true;
+    _connectedAt = _clock();
     _log(LogDirection.watchToApp, 'Канал обмена с часами готов');
     _emit(WatchConnected(device));
     // Foreground-сервис запускается (или подтверждает работу после
@@ -437,9 +439,9 @@ class AndroidBleTransport implements BleTransport {
   /// Минимальный безопасный handshake (`session.md` §10): время + запрос
   /// конфигурации. Настройки (профиль/цель/единицы/формат) не пишутся.
   ///
-  /// Ответ 0x62 сохраняется в [_pushSupport]: Skmei 1301 присылает
-  /// `messagePush == false`, поэтому текст на него не отправляется. Если
-  /// ответа нет, режим остаётся выключенным (только звук).
+  /// Ответ 0x62 сохраняется в [_pushSupport]. Нулевое эхо Skmei 1301 включает
+  /// проверенный режим совместимости с текстом. Если ответа нет, режим
+  /// остаётся выключенным (только звук).
   Future<void> _handshake() async {
     await _exchange(
       WatchCommands.setTime(_clock()),
@@ -454,7 +456,6 @@ class AndroidBleTransport implements BleTransport {
         description: 'запрос конфигурации часов',
       );
       final packet = config! as DeviceConfigPacket;
-      _log(LogDirection.watchToApp, 'Конфигурация часов: $packet');
       _applyPushConfig(packet);
     } catch (error) {
       // Запрос информационный — отсутствие ответа не блокирует работу,
@@ -471,7 +472,13 @@ class AndroidBleTransport implements BleTransport {
   /// Применяет [DeviceConfigPacket.messagePush] и явно логирует режим.
   void _applyPushConfig(DeviceConfigPacket config) {
     _pushSupport.apply(config);
-    if (_pushSupport.messagePush) {
+    if (_pushSupport.isEchoCompatibility) {
+      _log(
+        LogDirection.system,
+        'Конфигурация часов вернула эхо запроса: возможности неизвестны, '
+        'используется проверенный режим 0x4D и текстовых кадров',
+      );
+    } else if (_pushSupport.messagePush) {
       _log(
         LogDirection.system,
         'Часы поддерживают текст уведомлений (messagePush=true): '
@@ -555,6 +562,8 @@ class AndroidBleTransport implements BleTransport {
     }
     if (wasReady) {
       _log(LogDirection.system, 'Соединение закрыто приложением');
+    }
+    if (wasReady || wasRetrying) {
       _emit(const WatchDisconnected(reason: 'Отключено пользователем'));
     }
   }
@@ -564,10 +573,16 @@ class AndroidBleTransport implements BleTransport {
     final lastDevice = _lastDevice;
     final shouldReconnect =
         _autoReconnect && !_userDisconnect && lastDevice != null;
+    final connectedAt = _connectedAt;
+    final sessionSuffix = connectedAt == null
+        ? ''
+        : ' (сессия ${_clock().difference(connectedAt).inSeconds} с)';
     final teardown = _teardown();
-    _log(LogDirection.system, reason);
-    _emit(WatchDisconnected(reason: reason));
-    _emit(TransportError(reason));
+    _log(LogDirection.system, '$reason$sessionSuffix');
+    _emit(
+      WatchDisconnected(reason: reason, reconnectScheduled: shouldReconnect),
+    );
+    if (!shouldReconnect) _emit(TransportError(reason));
     unawaited(_finishLinkLoss(teardown, lastDevice, shouldReconnect));
   }
 
@@ -631,12 +646,16 @@ class AndroidBleTransport implements BleTransport {
       return false;
     }
 
+    final attemptNumber = _reconnects.attemptNumber;
     final connectGeneration = ++_connectGeneration;
     _alarmSlots.clear();
     _lastData = null;
     _parser.reset();
     _pushSupport.reset();
-    _log(LogDirection.system, 'Повторное подключение к «${device.name}»…');
+    _log(
+      LogDirection.system,
+      'Повторное подключение к «${device.name}»… (попытка $attemptNumber)',
+    );
     try {
       await _establishLink(device, connectGeneration);
     } on _StaleConnectionAttempt {
@@ -645,12 +664,16 @@ class AndroidBleTransport implements BleTransport {
       if (connectGeneration != _connectGeneration) return true;
       _log(
         LogDirection.system,
-        'Переподключиться не удалось: ${describeBleError(error)}',
+        'Переподключение не удалось (попытка $attemptNumber): '
+        '${describeBleError(error)}',
       );
       return false;
     }
     if (connectGeneration != _connectGeneration) return true;
-    _log(LogDirection.system, 'Связь с «${device.name}» восстановлена');
+    _log(
+      LogDirection.system,
+      'Связь с «${device.name}» восстановлена (попытка $attemptNumber)',
+    );
     _markConnected(device, connectGeneration);
     return true;
   }
@@ -659,6 +682,7 @@ class AndroidBleTransport implements BleTransport {
     // Устаревшая попытка не должна рвать состояние более новой сессии.
     if (generation != null && generation != _connectGeneration) return;
     _ready = false;
+    _connectedAt = null;
     _session++;
     _failWaiters();
     final device = _device;
@@ -710,11 +734,10 @@ class AndroidBleTransport implements BleTransport {
         _lastData = watchDataFromRealtime(packet, _clock());
         _emit(WatchDataUpdated(_lastData!));
       case BatteryPacket():
-        _log(LogDirection.watchToApp, 'Заряд батареи: ${packet.percent}%');
+        _logBattery(packet);
       case AlarmPacket():
         _alarmSlots[packet.id + 1] = watchAlarmFromPacket(packet);
       case DeviceConfigPacket():
-        _log(LogDirection.watchToApp, 'Конфигурация часов: $packet');
         _applyPushConfig(packet);
       case InvalidPacket():
         _log(LogDirection.system, 'Отброшен повреждённый кадр: $packet');
@@ -773,14 +796,13 @@ class AndroidBleTransport implements BleTransport {
   }
 
   /// Отправка одного уведомления: кадр-событие `0x4D` — всегда и ровно один
-  /// раз, затем текстовые кадры с паузой [_textFrameInterval] только при
-  /// `messagePush == true` (см. [_pushSupport]). Для Skmei 1301 конфигурация
-  /// приходит с `messagePush == false`, поэтому уходит только звуковое
-  /// событие. Подтверждения не ждутся ни для `0x4D` (входящий `0x4D`
+  /// раз, затем текстовые кадры с паузой [_textFrameInterval], если они
+  /// разрешены конфигурацией или режимом совместимости (см. [_pushSupport]).
+  /// Подтверждения не ждутся ни для `0x4D` (входящий `0x4D`
   /// попадает в generic-ветку диспетчера и не используется,
-  /// `m1/d.java:193`), ни для каждого текстового фрагмента (opcode
-  /// 0x70–0x80 часами не подтверждаются) — fire-and-forget, как в
-  /// оригинале (`notifications.md` §2.2, §6). Вся последовательность стоит
+  /// `m1/d.java:193`). Текстовые opcode 0x70–0x80 могут получить ответный
+  /// кадр, но он журналируется как UnknownPacket и не меняет результат записи.
+  /// Вся последовательность стоит
   /// в общей очереди и не перемешивается с другими командами.
   Future<void> _pushNotification(
     PushNotification notification,
@@ -791,7 +813,7 @@ class AndroidBleTransport implements BleTransport {
     if (session != _session) return;
     final plan = PushDeliveryPlan.forNotification(
       notification,
-      messagePush: _pushSupport.messagePush,
+      messagePush: _pushSupport.textEnabled,
     );
     await _writeFrame(
       plan.eventFrame,
@@ -1030,9 +1052,15 @@ class AndroidBleTransport implements BleTransport {
       accept: (p) => p is BatteryPacket,
       description: 'запрос заряда батареи',
     );
+    _logBattery(packet! as BatteryPacket);
+  }
+
+  void _logBattery(BatteryPacket packet) {
     _log(
       LogDirection.watchToApp,
-      'Заряд батареи: ${(packet! as BatteryPacket).percent}%',
+      packet.isRequestEcho
+          ? 'Заряд не предоставлен часами (эхо запроса)'
+          : 'Заряд батареи: ${packet.percent}%',
     );
   }
 

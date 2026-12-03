@@ -1,11 +1,10 @@
 /// Режим push-уведомлений конкретных часов и план записи одного
 /// уведомления.
 ///
-/// Skmei 1301 (и, вероятно, другие простые модели) присылает в ответ на
-/// 0x62 конфигурацию с `messagePush == false`: текст на такие часы не
-/// принимается, поддерживается только звуковое/вибро-событие `0x4D`.
-/// Поэтому событие отправляется всегда, а текстовые кадры `0x70 + appId` —
-/// только при `messagePush == true` в конфигурации часов.
+/// Skmei 1301 возвращает на 0x62 нулевое эхо запроса, которое не описывает
+/// возможности прошивки. Для него используется проверенный режим совместимости
+/// с текстовыми кадрами; достоверный `messagePush == false` и отсутствие ответа
+/// оставляют только звуковое/вибро-событие `0x4D`.
 ///
 /// Логика вынесена из `AndroidBleTransport`, чтобы её можно было проверить
 /// без BLE-платформы.
@@ -23,16 +22,27 @@ import '../protocol/packets.dart';
 /// завершился ошибкой, транспорт обязан работать в режиме «только звук».
 class WatchPushSupport {
   bool _messagePush = false;
+  bool _echoCompatibility = false;
 
-  /// `DeviceConfigPacket.messagePush`; false, пока конфигурация не получена.
+  /// Значение из содержательной конфигурации; false, пока её не получено.
   bool get messagePush => _messagePush;
 
+  /// Разрешены ли текстовые кадры в текущем режиме.
+  bool get textEnabled => _messagePush || _echoCompatibility;
+
+  /// Используется ли режим совместимости для нулевого эхо Skmei 1301.
+  bool get isEchoCompatibility => _echoCompatibility;
+
   /// Сбрасывает режим в безопасное значение перед новым handshake.
-  void reset() => _messagePush = false;
+  void reset() {
+    _messagePush = false;
+    _echoCompatibility = false;
+  }
 
   /// Применяет конфигурацию; `null` (нет ответа) оставляет режим выключенным.
   void apply(DeviceConfigPacket? config) {
     _messagePush = config?.messagePush ?? false;
+    _echoCompatibility = config?.isRequestEcho ?? false;
   }
 }
 
@@ -63,7 +73,7 @@ class PushDeliveryPlan {
   /// Текстовые кадры `0x70 + appId`; пусто в режиме «только звук».
   final List<Uint8List> textFrames;
 
-  /// `true`, если часы поддерживают текст (`messagePush == true`).
+  /// `true`, если текст разрешён конфигурацией или режимом совместимости.
   final bool textEnabled;
 
   /// `true`, если будет отправлен только кадр-событие.

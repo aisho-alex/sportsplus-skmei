@@ -58,6 +58,23 @@ void main() {
       expect(await AndroidWatchConnectionBridge().isRunning(), isTrue);
     });
 
+    test('проверка и запрос оптимизации используют нативный канал', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'isIgnoringBatteryOptimizations' ? false : null;
+      });
+      final bridge = AndroidWatchConnectionBridge();
+
+      expect(await bridge.isIgnoringBatteryOptimizations(), isFalse);
+      await bridge.requestIgnoreBatteryOptimizations();
+
+      expect(calls.map((call) => call.method), [
+        'isIgnoringBatteryOptimizations',
+        'requestIgnoreBatteryOptimizations',
+      ]);
+    });
+
     test('без нативного ответа start/isRunning дают false', () async {
       messenger.setMockMethodCallHandler(channel, (call) async => null);
       final bridge = AndroidWatchConnectionBridge();

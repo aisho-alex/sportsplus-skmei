@@ -34,6 +34,12 @@ class _FakeBridge implements WatchConnectionBridge {
 
   @override
   Future<bool> isRunning() async => started.isNotEmpty && stopCalls == 0;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async => true;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {}
 }
 
 /// Fake-шлюз permission_handler для POST_NOTIFICATIONS.
@@ -266,4 +272,10 @@ class _OrderedBridge implements WatchConnectionBridge {
 
   @override
   Future<bool> isRunning() async => true;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async => true;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {}
 }

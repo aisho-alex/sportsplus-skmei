@@ -28,10 +28,23 @@ const _configSoundOnly = DeviceConfigPacket(
   findDevice: false,
 );
 
+const _configEcho = DeviceConfigPacket(
+  deviceType: 0,
+  messagePush: false,
+  sportUi: 0,
+  sleepUi: 0,
+  heartRateUi: 0,
+  outsitRemind: false,
+  brightSwitch: false,
+  messageExtension: false,
+  findDevice: false,
+  isRequestEcho: true,
+);
+
 void main() {
   group('WatchPushSupport', () {
     test('по умолчанию текст отключён (безопасный режим)', () {
-      expect(WatchPushSupport().messagePush, isFalse);
+      expect(WatchPushSupport().textEnabled, isFalse);
     });
 
     test('сохраняет messagePush из конфигурации часов', () {
@@ -42,6 +55,14 @@ void main() {
 
       support.apply(_configSoundOnly);
       expect(support.messagePush, isFalse);
+    });
+
+    test('нулевое эхо включает режим совместимости с текстом', () {
+      final support = WatchPushSupport()..apply(_configEcho);
+
+      expect(support.messagePush, isFalse);
+      expect(support.isEchoCompatibility, isTrue);
+      expect(support.textEnabled, isTrue);
     });
 
     test('отсутствие конфигурации оставляет только звук', () {

@@ -30,9 +30,10 @@ final class WatchConnected extends BleEvent {
 }
 
 final class WatchDisconnected extends BleEvent {
-  const WatchDisconnected({this.reason});
+  const WatchDisconnected({this.reason, this.reconnectScheduled = false});
 
   final String? reason;
+  final bool reconnectScheduled;
 }
 
 final class WatchDataUpdated extends BleEvent {

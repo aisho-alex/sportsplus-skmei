@@ -34,6 +34,7 @@ void main() {
     final controller = AppController(
       transport: transport,
       appStateStore: SharedPreferencesAppStateStore(preferences: preferences),
+      appStateSaveDelay: Duration.zero,
       clock: () => DateTime(2026, 12, 3, 10, 30),
     );
     controllers.add(controller);
@@ -84,6 +85,42 @@ void main() {
       expect(secondTransport.connectCalls, 1);
     },
   );
+
+  test('серия записей журнала сохраняется одним последним снимком', () async {
+    final store = FakeAppStateStore();
+    final transport = FakeTransport();
+    final controller = AppController(
+      transport: transport,
+      appStateStore: store,
+      appStateSaveDelay: const Duration(milliseconds: 20),
+      clock: () => DateTime(2026, 12, 3, 10, 30),
+    );
+    controllers.add(controller);
+    await controller.initialize();
+    await controller.connect(FakeTransport.device);
+    await pumpEventQueue();
+    final baseline = store.saveCalls;
+
+    for (var index = 0; index < 20; index++) {
+      transport.emit(
+        LogEntryAdded(
+          BleLogEntry(
+            timestamp: DateTime.utc(2026, 12, 3, 10, 30),
+            direction: LogDirection.system,
+            message: 'Запись $index',
+          ),
+        ),
+      );
+    }
+    await pumpEventQueue();
+    expect(store.saveCalls, baseline);
+
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await pumpEventQueue();
+
+    expect(store.saveCalls, baseline + 1);
+    expect(store.saved!.log.first.message, 'Запись 19');
+  });
 
   test('явное отключение очищает привязку, но сохраняет журнал', () async {
     final transport = FakeTransport();

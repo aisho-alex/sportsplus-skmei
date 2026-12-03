@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'app_state_store.dart';
 import 'commands/watch_command.dart';
 import 'connection/reconnect_coordinator.dart';
+import 'connection/watch_connection_bridge.dart';
 import 'models/models.dart';
 import 'notifications/android_notification_bridge.dart';
 import 'notifications/notification_settings_store.dart';
@@ -14,7 +15,13 @@ import 'protocol/push_messages.dart';
 import 'transport/ble_event.dart';
 import 'transport/ble_transport.dart';
 
-enum WatchLinkState { disconnected, scanning, connecting, connected }
+enum WatchLinkState {
+  disconnected,
+  scanning,
+  connecting,
+  reconnecting,
+  connected,
+}
 
 enum _ConnectionAttemptResult { succeeded, retry, stopped }
 
@@ -39,8 +46,10 @@ class AppController extends ChangeNotifier {
     NotificationBridge? notificationBridge,
     BluetoothPermissions? bluetoothPermissions,
     NotificationPermissions? notificationPermissions,
+    WatchConnectionBridge? watchConnectionBridge,
     NotificationSettingsStore? notificationSettingsStore,
     AppStateStore? appStateStore,
+    Duration appStateSaveDelay = const Duration(milliseconds: 250),
     ReconnectBackoff? autoConnectBackoff,
     ReconnectTimerFactory? autoConnectTimerFactory,
     Duration statusRefreshInterval = const Duration(minutes: 5),
@@ -51,8 +60,10 @@ class AppController extends ChangeNotifier {
     notificationBridge,
     bluetoothPermissions ?? BluetoothPermissions(),
     notificationPermissions ?? NotificationPermissions(),
+    watchConnectionBridge,
     notificationSettingsStore,
     appStateStore,
+    appStateSaveDelay,
     autoConnectBackoff,
     autoConnectTimerFactory,
     statusRefreshInterval,
@@ -65,8 +76,10 @@ class AppController extends ChangeNotifier {
     this._notificationBridge,
     this._permissions,
     this._notificationPermissions,
+    this._watchConnectionBridge,
     this._settingsStore,
     this._appStateStore,
+    this._appStateSaveDelay,
     ReconnectBackoff? autoConnectBackoff,
     ReconnectTimerFactory? autoConnectTimerFactory,
     this._statusRefreshInterval,
@@ -86,8 +99,10 @@ class AppController extends ChangeNotifier {
   final NotificationBridge? _notificationBridge;
   final BluetoothPermissions _permissions;
   final NotificationPermissions _notificationPermissions;
+  final WatchConnectionBridge? _watchConnectionBridge;
   final NotificationSettingsStore? _settingsStore;
   final AppStateStore? _appStateStore;
+  final Duration _appStateSaveDelay;
   final ReconnectCoordinator _autoConnects;
   final Duration _statusRefreshInterval;
   final ReconnectTimerFactory _statusRefreshTimerFactory;
@@ -117,6 +132,8 @@ class AppController extends ChangeNotifier {
   Future<void>? _appStateLoadFuture;
   Future<void> _settingsWrite = Future<void>.value();
   Future<void> _appStateWrite = Future<void>.value();
+  int _appStateSaveGeneration = 0;
+  Timer? _appStateSaveTimer;
   Timer? _statusRefreshTimer;
   int _statusRefreshGeneration = 0;
   bool _statusRequestInFlight = false;
@@ -128,6 +145,7 @@ class AppController extends ChangeNotifier {
   bool? _notificationAccessGranted;
   bool _bluetoothSettingsRequired = false;
   bool _notificationPermissionsSettingsRequired = false;
+  bool _batteryOptimizationRequired = false;
 
   WatchLinkState get linkState => _linkState;
   WatchDevice? get connectedDevice => _connectedDevice;
@@ -143,7 +161,9 @@ class AppController extends ChangeNotifier {
   String? get lastError => _lastError;
   bool get isConnected => _linkState == WatchLinkState.connected;
   bool get isScanning => _linkState == WatchLinkState.scanning;
-  bool get isConnecting => _linkState == WatchLinkState.connecting;
+  bool get isConnecting =>
+      _linkState == WatchLinkState.connecting ||
+      _linkState == WatchLinkState.reconnecting;
   bool get isMockTransport => _transport.isMock;
 
   /// Подключён ли источник системных уведомлений (Android-мост).
@@ -160,6 +180,8 @@ class AppController extends ChangeNotifier {
   /// только в настройках приложения, см. [openNotificationPermissionsSettings].
   bool get notificationPermissionsSettingsRequired =>
       _notificationPermissionsSettingsRequired;
+
+  bool get batteryOptimizationRequired => _batteryOptimizationRequired;
 
   /// Запускает подписки, восстанавливает состояние и автоматически
   /// подключается к сохранённым часам.
@@ -196,6 +218,7 @@ class AppController extends ChangeNotifier {
         detail: _transport.isMock ? 'mock' : null,
       ),
     );
+    unawaited(refreshBatteryOptimization());
     return _initializationFuture!;
   }
 
@@ -300,7 +323,7 @@ class AppController extends ChangeNotifier {
     _connectionChanged = true;
     if (_lastDevice != null) {
       _lastDevice = null;
-      _queueAppStateSave();
+      _queueAppStateSave(immediate: true);
     }
     if (_linkState == WatchLinkState.disconnected) {
       notifyListeners();
@@ -308,6 +331,10 @@ class AppController extends ChangeNotifier {
     }
     try {
       await _transport.disconnect();
+      _connectedDevice = null;
+      _data = null;
+      _linkState = WatchLinkState.disconnected;
+      notifyListeners();
     } catch (error) {
       _lastError = 'Не удалось отключиться: $error';
       notifyListeners();
@@ -498,9 +525,8 @@ class AppController extends ChangeNotifier {
   /// (`_onSystemNotification`) этот метод не применяет фильтры категорий:
   /// ни мастер-выключатель, ни переключатели звонков/SMS/мессенджеров не
   /// проверяются. Это осознанный обходной путь для проверки, на какой
-  /// appId часы реагируют. Для Skmei 1301 транспорт всё равно отправит
-  /// только звуковой кадр `0x4D` (`messagePush=false`), appId попадёт в
-  /// его второй байт; результат виден в журнале транспорта.
+  /// appId часы реагируют. Кадр `0x4D` отправляется всегда, текстовые кадры —
+  /// по режиму push из handshake; результат виден в журнале транспорта.
   ///
   /// Возвращает `false` без отправки, если часы не подключены или [appId]
   /// вне диапазона 0..16; причина попадает в [lastError].
@@ -569,6 +595,30 @@ class AppController extends ChangeNotifier {
       await _notificationPermissions.openAppSettings();
     } catch (error) {
       _fail('Не удалось открыть настройки приложения: $error');
+    }
+  }
+
+  Future<void> refreshBatteryOptimization() async {
+    final bridge = _watchConnectionBridge;
+    if (bridge == null) return;
+    try {
+      final ignored = await bridge.isIgnoringBatteryOptimizations();
+      if (_disposed) return;
+      _batteryOptimizationRequired = !ignored;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Не удалось проверить оптимизацию батареи: $error');
+    }
+  }
+
+  Future<void> requestIgnoreBatteryOptimizations() async {
+    final bridge = _watchConnectionBridge;
+    if (bridge == null) return;
+    try {
+      await bridge.requestIgnoreBatteryOptimizations();
+      await refreshBatteryOptimization();
+    } catch (error) {
+      _fail('Не удалось открыть настройки работы в фоне: $error');
     }
   }
 
@@ -642,7 +692,7 @@ class AppController extends ChangeNotifier {
           message:
               'Уведомление ${event.packageName} отброшено мостом '
               '(${event.dropReason ?? 'без причины'})',
-          detail: 'appId ${event.appId}',
+          detail: _notificationDiagnostic(event),
         ),
       );
       notifyListeners();
@@ -674,7 +724,7 @@ class AppController extends ChangeNotifier {
           message:
               'Уведомление ${event.packageName} пропущено: '
               'категория выключена',
-          detail: 'appId ${event.appId}',
+          detail: _notificationDiagnostic(event),
         ),
       );
       notifyListeners();
@@ -693,7 +743,7 @@ class AppController extends ChangeNotifier {
           timestamp: _clock(),
           direction: LogDirection.system,
           message: 'Уведомление ${event.packageName} отправлено на часы',
-          detail: 'appId ${event.appId}',
+          detail: _notificationDiagnostic(event),
         ),
       );
       notifyListeners();
@@ -704,6 +754,13 @@ class AppController extends ChangeNotifier {
       );
     }
   }
+
+  String _notificationDiagnostic(AndroidNotification event) => <String>[
+    'appId ${event.appId}',
+    if (event.notificationKey != null) 'key ${event.notificationKey}',
+    if (event.contentHash != null) 'hash ${event.contentHash}',
+    'posted ${event.postedAt.toIso8601String()}',
+  ].join('; ');
 
   /// Восстанавливает настройки из хранилища, не затирая изменения, которые
   /// пользователь успел сделать за время загрузки.
@@ -831,9 +888,25 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _queueAppStateSave() {
+  void _queueAppStateSave({bool immediate = false}) {
     final store = _appStateStore;
     if (store == null) return;
+    final generation = ++_appStateSaveGeneration;
+    _appStateSaveTimer?.cancel();
+    _appStateSaveTimer = null;
+    if (immediate) {
+      _scheduleAppStateSave(store);
+      return;
+    }
+    _appStateSaveTimer = Timer(_appStateSaveDelay, () {
+      _appStateSaveTimer = null;
+      if (generation == _appStateSaveGeneration) {
+        _scheduleAppStateSave(store);
+      }
+    });
+  }
+
+  void _scheduleAppStateSave(AppStateStore store) {
     _appStateWrite = _appStateWrite.then((_) async {
       await _appStateLoadFuture;
       await _saveAppState(store);
@@ -866,7 +939,7 @@ class AppController extends ChangeNotifier {
   void clearLog() {
     _logClearedBeforeRestore = true;
     _log.clear();
-    _queueAppStateSave();
+    _queueAppStateSave(immediate: true);
     notifyListeners();
   }
 
@@ -916,14 +989,16 @@ class AppController extends ChangeNotifier {
         _lastDevice = device;
         _linkState = WatchLinkState.connected;
         _lastError = null;
-        _queueAppStateSave();
+        _queueAppStateSave(immediate: true);
         _scheduleStatusRefresh();
         notifyListeners();
-      case WatchDisconnected():
+      case WatchDisconnected(:final reconnectScheduled):
         _cancelStatusRefresh();
         _connectedDevice = null;
         _data = null;
-        _linkState = WatchLinkState.disconnected;
+        _linkState = reconnectScheduled
+            ? WatchLinkState.reconnecting
+            : WatchLinkState.disconnected;
         notifyListeners();
       case WatchDataUpdated(:final data):
         _data = data;
@@ -934,7 +1009,7 @@ class AppController extends ChangeNotifier {
           ..clear()
           ..addAll(days)
           ..sort((a, b) => a.date.compareTo(b.date));
-        _queueAppStateSave();
+        _queueAppStateSave(immediate: true);
         notifyListeners();
       case WatchAlarmsReceived(:final alarms):
         _alarms
@@ -989,6 +1064,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _queueAppStateSave(immediate: true);
     _disposed = true;
     _autoConnects.cancel();
     _cancelStatusRefresh();

@@ -15,6 +15,7 @@ import android.service.notification.StatusBarNotification
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyManager
 import io.flutter.plugin.common.EventChannel
+import java.security.MessageDigest
 
 /**
  * NotificationListenerService → Flutter.
@@ -190,6 +191,8 @@ class NotificationBridgeService : NotificationListenerService() {
                 "text" to text,
                 "packageName" to sbn.packageName,
                 "postedAtMillis" to sbn.postTime,
+                "notificationKey" to sbn.key,
+                "contentHash" to contentHash(title, text),
             ),
         )
     }
@@ -229,6 +232,12 @@ class NotificationBridgeService : NotificationListenerService() {
         return null
     }
 
+    private fun contentHash(title: String, text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$title\n$text".toByteArray(Charsets.UTF_8))
+        return digest.take(4).joinToString("") { byte -> "%02x".format(byte) }
+    }
+
     /**
      * Диагностика отброшенных уведомлений — только для отслеживаемых
      * пакетов (маппированные мессенджеры и MAX), чтобы журнал не тонул в
@@ -246,6 +255,7 @@ class NotificationBridgeService : NotificationListenerService() {
                 "postedAtMillis" to sbn.postTime,
                 "dropped" to true,
                 "dropReason" to reason,
+                "notificationKey" to sbn.key,
             ),
         )
     }

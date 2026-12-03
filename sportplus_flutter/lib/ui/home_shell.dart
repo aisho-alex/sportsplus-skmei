@@ -16,7 +16,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _tabs = [
     _Tab('Обзор', Icons.dashboard_outlined, Icons.dashboard),
     _Tab('История', Icons.query_stats_outlined, Icons.query_stats),
@@ -28,6 +28,19 @@ class _HomeShellState extends State<HomeShell> {
   AppController? _controller;
   String? _shownError;
   int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _controller?.refreshBatteryOptimization();
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -42,6 +55,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller?.removeListener(_handleControllerChanged);
     super.dispose();
   }
@@ -73,6 +87,7 @@ class _HomeShellState extends State<HomeShell> {
         },
         _ => null,
       };
+      messenger.clearSnackBars();
       messenger.showSnackBar(
         SnackBar(
           content: Text(error),

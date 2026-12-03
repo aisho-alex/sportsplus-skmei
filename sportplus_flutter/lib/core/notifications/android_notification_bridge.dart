@@ -41,6 +41,8 @@ class AndroidNotification {
     required this.postedAt,
     this.dropped = false,
     this.dropReason,
+    this.notificationKey,
+    this.contentHash,
   });
 
   /// Код приложения-источника, 0..16 — константы [PushAppId].
@@ -68,6 +70,12 @@ class AndroidNotification {
   /// Причина отброса: `ongoing`, `group_summary` или `blank_text`.
   final String? dropReason;
 
+  /// Стабильный ключ Android-уведомления для диагностики повторных публикаций.
+  final String? notificationKey;
+
+  /// Первые 32 бита SHA-256 содержимого; сам текст в диагностику не входит.
+  final String? contentHash;
+
   factory AndroidNotification.fromMap(Map<Object?, Object?> map) {
     return AndroidNotification(
       appId: map['appId'] as int,
@@ -79,6 +87,8 @@ class AndroidNotification {
       ),
       dropped: map['dropped'] as bool? ?? false,
       dropReason: map['dropReason'] as String?,
+      notificationKey: map['notificationKey'] as String?,
+      contentHash: map['contentHash'] as String?,
     );
   }
 

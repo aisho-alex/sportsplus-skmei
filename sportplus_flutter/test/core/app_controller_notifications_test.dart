@@ -105,13 +105,21 @@ void main() {
   test('мессенджер-уведомление уходит в transport.sendNotification', () async {
     await connect();
     await enableMessengers();
-    bridge.emit(systemNotification());
+    bridge.emit(
+      systemNotification(
+        notificationKey: '0|org.telegram.messenger|42',
+        contentHash: '0123abcd',
+      ),
+    );
     await pumpEventQueue();
 
     final sent = transport.sentNotifications.single;
     expect(sent.appId, PushAppId.telegram);
     expect(sent.title, 'Чат');
     expect(sent.body, 'Привет');
+    expect(controller.log.first.detail, contains('0|org.telegram.messenger|42'));
+    expect(controller.log.first.detail, contains('hash 0123abcd'));
+    expect(controller.log.first.detail, isNot(contains('Привет')));
   });
 
   test(

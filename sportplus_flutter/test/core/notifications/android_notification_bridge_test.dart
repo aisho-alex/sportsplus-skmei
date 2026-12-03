@@ -69,6 +69,8 @@ void main() {
           'text': 'Привет',
           'packageName': 'org.telegram.messenger',
           'postedAtMillis': 1700000000000,
+          'notificationKey': '0|org.telegram.messenger|42',
+          'contentHash': '0123abcd',
         }),
         (_) {},
       );
@@ -82,6 +84,8 @@ void main() {
       expect(event.packageName, 'org.telegram.messenger');
       expect(event.postedAt,
           DateTime.fromMillisecondsSinceEpoch(1700000000000));
+      expect(event.notificationKey, '0|org.telegram.messenger|42');
+      expect(event.contentHash, '0123abcd');
       await sub.cancel();
     });
 
@@ -94,6 +98,8 @@ void main() {
       expect(event.postedAt, DateTime.fromMillisecondsSinceEpoch(0));
       expect(event.dropped, isFalse);
       expect(event.dropReason, isNull);
+      expect(event.notificationKey, isNull);
+      expect(event.contentHash, isNull);
     });
 
     test('dropped-событие декодируется с признаком и причиной', () async {

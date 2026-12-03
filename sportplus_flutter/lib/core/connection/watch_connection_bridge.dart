@@ -35,12 +35,18 @@ abstract interface class WatchConnectionBridge {
 
   /// Активен ли сервис сейчас (по флагу нативной стороны).
   Future<bool> isRunning();
+
+  /// Исключено ли приложение из оптимизации батареи.
+  Future<bool> isIgnoringBatteryOptimizations();
+
+  /// Открывает системный запрос исключения или общие настройки оптимизации.
+  Future<void> requestIgnoreBatteryOptimizations();
 }
 
 /// Канал к `WatchConnectionService` через MainActivity.
 class AndroidWatchConnectionBridge implements WatchConnectionBridge {
   AndroidWatchConnectionBridge({MethodChannel? channel})
-      : _channel = channel ?? const MethodChannel(kChannelName);
+    : _channel = channel ?? const MethodChannel(kChannelName);
 
   static const String kChannelName = 'com.sportplus.sportplus/watch_connection';
 
@@ -49,8 +55,9 @@ class AndroidWatchConnectionBridge implements WatchConnectionBridge {
   /// Запускает foreground-сервис; [deviceName] попадает в текст уведомления.
   @override
   Future<bool> start({String? deviceName}) async =>
-      await _channel
-          .invokeMethod<bool>('start', <String, Object?>{'deviceName': deviceName}) ??
+      await _channel.invokeMethod<bool>('start', <String, Object?>{
+        'deviceName': deviceName,
+      }) ??
       false;
 
   /// Останавливает сервис и снимает его уведомление.
@@ -61,4 +68,13 @@ class AndroidWatchConnectionBridge implements WatchConnectionBridge {
   @override
   Future<bool> isRunning() async =>
       await _channel.invokeMethod<bool>('isRunning') ?? false;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async =>
+      await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+      true;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() =>
+      _channel.invokeMethod<void>('requestIgnoreBatteryOptimizations');
 }

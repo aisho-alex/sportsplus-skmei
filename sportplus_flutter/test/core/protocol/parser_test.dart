@@ -38,6 +38,14 @@ void main() {
       final packet = parser.parseFrame(frame(0x13, [10])) as BatteryPacket;
       expect(packet.rawLevel, 10);
       expect(packet.percent, 100);
+      expect(packet.isRequestEcho, isFalse);
+    });
+
+    test('нулевой ответ помечается как эхо без измерения', () {
+      final packet = parser.parseFrame(frame(0x13)) as BatteryPacket;
+
+      expect(packet.isRequestEcho, isTrue);
+      expect(packet.toString(), contains('заряд неизвестен'));
     });
   });
 
@@ -257,6 +265,14 @@ void main() {
       expect(p.brightSwitch, isTrue); // бит 1
       expect(p.messageExtension, isFalse); // бит 2
       expect(p.findDevice, isTrue); // бит 3
+      expect(p.isRequestEcho, isFalse);
+    });
+
+    test('нулевой ответ помечается как эхо без описания возможностей', () {
+      final p = parser.parseFrame(frame(0x62)) as DeviceConfigPacket;
+
+      expect(p.isRequestEcho, isTrue);
+      expect(p.messagePush, isFalse);
     });
 
     test('отрицательный тип — знаковый байт 1', () {

@@ -22,6 +22,7 @@ class ConnectionCard extends StatelessWidget {
     final status = switch (controller.linkState) {
       WatchLinkState.connected => 'Подключено',
       WatchLinkState.connecting => 'Подключение…',
+      WatchLinkState.reconnecting => 'Переподключение…',
       WatchLinkState.scanning => 'Идёт поиск часов',
       WatchLinkState.disconnected => 'Часы не подключены',
     };
@@ -32,6 +33,10 @@ class ConnectionCard extends StatelessWidget {
         device == null
             ? 'Устанавливаем соединение'
             : 'Подключаем «${device.name}»',
+      WatchLinkState.reconnecting =>
+        lastDevice == null
+            ? 'Восстанавливаем соединение'
+            : 'Восстанавливаем связь с «${lastDevice.name}»',
       WatchLinkState.scanning => 'Ищем BLE-устройства рядом',
       WatchLinkState.disconnected =>
         lastDevice == null
@@ -145,6 +150,22 @@ class ConnectionCard extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: const LinearProgressIndicator(minHeight: 4),
+            ),
+          ],
+          if (controller.batteryOptimizationRequired) ...[
+            const SizedBox(height: 16),
+            Text(
+              'Android может приостанавливать связь в фоне. Разрешите '
+              'приложению работать без ограничения батареи.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: controller.requestIgnoreBatteryOptimizations,
+              icon: const Icon(Icons.battery_saver_outlined),
+              label: const Text('Разрешить работу в фоне'),
             ),
           ],
           const SizedBox(height: 18),

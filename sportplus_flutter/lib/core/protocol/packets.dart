@@ -81,17 +81,22 @@ final class RealtimePacket extends IncomingPacket {
 
 /// Уровень заряда, opcode 0x13 (`m1/d.java:283–290`).
 final class BatteryPacket extends IncomingPacket {
-  const BatteryPacket(this.rawLevel);
+  const BatteryPacket(this.rawLevel, {this.isRequestEcho = false});
 
   /// Сырое значение байта 1. Оригинал показывает `rawLevel * 10`
   /// (`g1.f.H = b[1] * 10`).
   final int rawLevel;
 
+  /// Нулевой payload совпадает с запросом и не содержит измерения заряда.
+  final bool isRequestEcho;
+
   /// Процент заряда, как в оригинальном приложении.
   int get percent => rawLevel * 10;
 
   @override
-  String toString() => 'BatteryPacket($percent%)';
+  String toString() => isRequestEcho
+      ? 'BatteryPacket(эхо запроса, заряд неизвестен)'
+      : 'BatteryPacket($percent%)';
 }
 
 /// Одна часть сводки спорта, opcode 0x07 (`m1/c.java:328–386`, `d(byte[])`).
@@ -487,6 +492,7 @@ final class DeviceConfigPacket extends IncomingPacket {
     required this.brightSwitch,
     required this.messageExtension,
     required this.findDevice,
+    this.isRequestEcho = false,
   });
 
   /// Байт 1 как знаковое значение; оригинал сохраняет 0 при отрицательном.
@@ -499,6 +505,9 @@ final class DeviceConfigPacket extends IncomingPacket {
   final int sportUi;
   final int sleepUi;
   final int heartRateUi;
+
+  /// Нулевой payload совпадает с запросом и не описывает возможности часов.
+  final bool isRequestEcho;
 
   /// Байт 6, биты 0..3 (в оригинале — символы 7..4 8-битной двоичной
   /// строки `a2.a.K`, т.е. LSB-first).

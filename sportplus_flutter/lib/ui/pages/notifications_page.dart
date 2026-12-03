@@ -312,9 +312,9 @@ class _DiagnosticsContent extends StatelessWidget {
       children: [
         Text(
           'Отправка в обход NotificationListener и фильтров категорий — '
-          'проверьте в журнале, на какой appId часы реагируют. На Skmei 1301 '
-          'уходит только звуковой кадр 0x4D (appId — во втором байте), '
-          'текстовые кадры не отправляются.',
+          'проверьте в журнале, на какой appId часы реагируют. Кадр 0x4D '
+          '(appId — во втором байте) уходит всегда, текстовые кадры — по '
+          'режиму push, полученному при подключении.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),

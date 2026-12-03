@@ -12,6 +12,13 @@ import 'packets.dart';
 /// case 1, 2, 11, 15, 55).
 const Set<int> _ackOpcodes = {0x01, 0x02, 0x0B, 0x0F, 0x37};
 
+bool _isZeroPayload(List<int> frame) {
+  for (var index = 1; index < kChecksumIndex; index++) {
+    if (frame[index] != 0) return false;
+  }
+  return true;
+}
+
 /// Разбирает поток байт в [IncomingPacket].
 class ProtocolParser {
   final List<int> _buffer = [];
@@ -52,7 +59,10 @@ class ProtocolParser {
           sportTime: readUint16BE(frame, 13),
         );
       case 0x13:
-        return BatteryPacket(frame[1] & 0xFF);
+        return BatteryPacket(
+          frame[1] & 0xFF,
+          isRequestEcho: _isZeroPayload(frame),
+        );
       case 0x24:
         return AlarmPacket(
           id: frame[1] & 0xFF,
@@ -109,6 +119,7 @@ class ProtocolParser {
           brightSwitch: frame[6] & 0x02 != 0,
           messageExtension: frame[6] & 0x04 != 0,
           findDevice: frame[6] & 0x08 != 0,
+          isRequestEcho: _isZeroPayload(frame),
         );
     }
     return UnknownPacket(opcode, List.of(frame));

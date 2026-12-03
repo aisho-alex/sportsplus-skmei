@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:sportplus/core/app_state_store.dart';
 import 'package:sportplus/core/commands/watch_command.dart';
+import 'package:sportplus/core/connection/watch_connection_bridge.dart';
 import 'package:sportplus/core/models/models.dart';
 import 'package:sportplus/core/notifications/android_notification_bridge.dart';
 import 'package:sportplus/core/notifications/notification_settings_store.dart';
@@ -37,6 +38,30 @@ class FakeNotificationBridge implements NotificationBridge {
   Future<void> openNotificationAccessSettings() async {
     openSettingsCalls++;
   }
+}
+
+class FakeWatchConnectionBridge implements WatchConnectionBridge {
+  bool ignoringBatteryOptimizations = false;
+  var requestIgnoreCalls = 0;
+
+  @override
+  Future<bool> isIgnoringBatteryOptimizations() async =>
+      ignoringBatteryOptimizations;
+
+  @override
+  Future<void> requestIgnoreBatteryOptimizations() async {
+    requestIgnoreCalls++;
+    ignoringBatteryOptimizations = true;
+  }
+
+  @override
+  Future<bool> isRunning() async => false;
+
+  @override
+  Future<bool> start({String? deviceName}) async => true;
+
+  @override
+  Future<void> stop() async {}
 }
 
 /// Fake-транспорт, записывающий отправленные уведомления и команды.
@@ -179,6 +204,8 @@ AndroidNotification systemNotification({
   String text = 'Привет',
   bool dropped = false,
   String? dropReason,
+  String? notificationKey,
+  String? contentHash,
 }) {
   return AndroidNotification(
     appId: appId,
@@ -188,6 +215,8 @@ AndroidNotification systemNotification({
     postedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
     dropped: dropped,
     dropReason: dropReason,
+    notificationKey: notificationKey,
+    contentHash: contentHash,
   );
 }
 
