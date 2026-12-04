@@ -1,10 +1,27 @@
-# Sports+ для часов Skmei
+# Приложение для часов Skmei — Sports+ (XWatch, Skmei 1301) для Android и ПК
 
-Проект содержит два самостоятельных инструмента для BLE-часов, совместимых с
-протоколом Sports+ (в частности, Skmei 1301 / XWatch):
+**Открытая альтернатива фирменному приложению Sports+ / Wearfit для умных часов
+Skmei.** Android-приложение с русским интерфейсом и диагностическая утилита для
+Linux, работающие напрямую по Bluetooth LE (BLE) с часами **Skmei 1301
+(XWatch)** и другими моделями Skmei на протоколе Sports+ (BLE service `FFF0`).
+
+Если вы ищете приложение для часов Skmei — как подключить Skmei к телефону,
+как синхронизировать шаги и калории, поставить будильник на часы или получать
+уведомления на Skmei — этот проект решает эти задачи без сторонних облаков и
+регистрации.
+
+Проект содержит два самостоятельных инструмента:
 
 - **`sportplus_flutter/`** — Android-приложение с русскоязычным интерфейсом;
 - **`pc_ble/`** — диагностическая CLI-утилита для Linux на Python.
+
+## Какие часы поддерживаются
+
+- **Skmei 1301 / XWatch** — проверено на реальном устройстве;
+- другие умные часы Skmei и клоны, совместимые с протоколом **Sports+**
+  (приложения Wearfit, Sports+): устройства с BLE-сервисом `FFF0`, характеристикой
+  записи `FFF6` и notify `FFF7`, при сканировании часто видны под именем
+  **XWatch**.
 
 ## Android-приложение
 
@@ -79,3 +96,19 @@ chmod +x sportsplus-ble
 sportplus_flutter/   Android-приложение, протокольный codec и тесты
 pc_ble/              Python CLI, модуль протокола и документация
 ```
+
+## Частые запросы
+
+Раздел для тех, кто попал сюда из поиска. Проект закрывает типовые задачи
+владельцев часов Skmei:
+
+- приложение для часов **Skmei 1301** вместо Wearfit / Sports+;
+- подключение часов Skmei к телефону по Bluetooth без аккаунта;
+- синхронизация шагов, калорий, дистанции и пульса с Android;
+- будильник и уведомления (звонки, SMS) на часах Skmei;
+- реверс-инжиниринг BLE-протокола Sports+ (сервис `FFF0`, команды `FFF6`/`FFF7`).
+
+In English: open-source Android app for **Skmei smart watches** (Skmei 1301 /
+XWatch) speaking the **Sports+ BLE protocol** — steps and calories sync,
+alarms, call and message notifications, no cloud account required. Includes a
+Linux CLI for reverse engineering and debugging the Sports+ BLE protocol.
