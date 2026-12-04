@@ -1,6 +1,6 @@
 # Приложение для часов Skmei — Sports+ (XWatch, Skmei 1301) для Android и ПК
 
-**[English version → README.en.md](README.en.md)**
+**[English version → README.en.md](README.en.md) | [中文版 → README.zh.md](README.zh.md)**
 
 **Открытая альтернатива фирменному приложению Sports+ / Wearfit для умных часов
 Skmei.** Android-приложение с русским интерфейсом и диагностическая утилита для

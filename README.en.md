@@ -1,5 +1,7 @@
 # Skmei Smart Watch App — Sports+ (XWatch, Skmei 1301) for Android and PC
 
+**[Русская версия → README.md](README.md) | [中文版 → README.zh.md](README.zh.md)**
+
 **An open-source alternative to the proprietary Sports+ / Wearfit app for Skmei
 smart watches.** A Flutter-based Android app (Russian UI) and a diagnostic
 Linux CLI that talk directly over Bluetooth LE (BLE) to **Skmei 1301 (XWatch)**
