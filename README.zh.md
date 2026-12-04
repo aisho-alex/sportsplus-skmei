@@ -1,5 +1,7 @@
 # Skmei 智能手表应用 — Sports+（XWatch、Skmei 1301）Android 与 PC 版
 
+**[Русская версия → README.md](README.md) | [English version → README.en.md](README.en.md)**
+
 **Skmei 智能手表官方 Sports+ / Wearfit 应用的开放源代码替代品。**
 一个带俄语界面的 Android 应用和一个 Linux 命令行诊断工具，通过蓝牙低功耗
 （BLE）直接与 **Skmei 1301（XWatch）** 及其他使用 Sports+ 协议
@@ -59,7 +61,7 @@ dart analyze
 flutter test
 ```
 
-详情：[Android 应用 README](sportplus_flutter/README.md)（俄语）。
+详情：[Android 应用 README](sportplus_flutter/README.zh.md)。
 
 ## PC 诊断工具
 
@@ -86,7 +88,7 @@ chmod +x sportsplus-ble
 `send` 和 `write` 命令可能会改变手表状态。请仅在您自己的设备上使用，并先
 通过 `--dry-run` 验证数据帧。
 
-详情：[PC 工具 README](pc_ble/README.md)（俄语）。
+详情：[PC 工具 README](pc_ble/README.zh.md)。
 
 ## 仓库结构
 

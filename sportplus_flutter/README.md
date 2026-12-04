@@ -1,5 +1,7 @@
 # Sports+ — приложение для часов Skmei (1301 / XWatch) на Android
 
+**[English version → README.en.md](README.en.md) | [中文版 → README.zh.md](README.zh.md)**
+
 Flutter-приложение с русскоязычным интерфейсом для умных часов **Skmei**,
 совместимых с протоколом **Sports+**. Проверено на **Skmei 1301**, которая
 определяется при BLE-сканировании как **XWatch**. Открытая альтернатива

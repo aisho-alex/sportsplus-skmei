@@ -63,7 +63,7 @@ dart analyze
 flutter test
 ```
 
-Details: [Android app README](sportplus_flutter/README.md) (in Russian).
+Details: [Android app README](sportplus_flutter/README.en.md).
 
 ## PC diagnostic utility
 
@@ -90,7 +90,7 @@ chmod +x sportsplus-ble
 The `send` and `write` commands can change the watch state. Use them only with
 your own device and verify the frame with `--dry-run` first.
 
-Details: [PC utility README](pc_ble/README.md) (in Russian).
+Details: [PC utility README](pc_ble/README.en.md).
 
 ## Repository layout
 

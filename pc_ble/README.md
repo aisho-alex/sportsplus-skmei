@@ -1,5 +1,7 @@
 # pc_ble — диагностика и протокол BLE Sports+/Skmei
 
+**[English version → README.en.md](README.en.md) | [中文版 → README.zh.md](README.zh.md)**
+
 Самодостаточный Linux CLI на Python + Bleak/BlueZ для диагностики BLE и
 работы с протоколом Sports+ (16-байтные кадры):
 
