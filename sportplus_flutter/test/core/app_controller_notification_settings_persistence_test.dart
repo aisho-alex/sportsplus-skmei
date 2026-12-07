@@ -201,10 +201,11 @@ void main() {
         );
         expect(controller.lastError, contains('не сохранены'));
 
-        // BLE продолжает работать: уведомление доставляется по новым правилам.
-        bridge.emit(systemNotification());
+        // Нативный результат доставки журналируется без повторной отправки.
+        bridge.emit(systemNotification(dispatchStatus: 'sent'));
         await pumpEventQueue();
-        expect(transport.sentNotifications, hasLength(1));
+        expect(transport.sentNotifications, isEmpty);
+        expect(controller.log.first.message, contains('отправлено на часы'));
       },
     );
   });

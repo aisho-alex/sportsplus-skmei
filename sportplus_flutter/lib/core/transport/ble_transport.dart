@@ -6,8 +6,8 @@ import 'ble_event.dart';
 /// Абстракция BLE-транспорта.
 ///
 /// UI и контроллер работают только с этими методами и [BleEvent].
-/// Реальная реализация — `AndroidBleTransport` (flutter_blue_plus),
-/// кодирование команд — `core/protocol`.
+/// Реальная реализация — `AndroidBleTransport`, использующая нативный
+/// `WatchConnectionService`; кодирование команд — `core/protocol`.
 abstract interface class BleTransport {
   Stream<BleEvent> get events;
 

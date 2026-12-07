@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 
 import 'app_state_store.dart';
 import 'commands/watch_command.dart';
-import 'connection/reconnect_coordinator.dart';
 import 'connection/watch_connection_bridge.dart';
 import 'models/models.dart';
 import 'notifications/android_notification_bridge.dart';
@@ -23,7 +22,8 @@ enum WatchLinkState {
   connected,
 }
 
-enum _ConnectionAttemptResult { succeeded, retry, stopped }
+typedef ReconnectTimerFactory =
+    Timer Function(Duration delay, void Function() callback);
 
 /// Поля [NotificationSettings], которые пользователь менял в текущем сеансе.
 /// Нужны, чтобы завершившаяся позже загрузка не затёрла его изменения, но
@@ -50,8 +50,6 @@ class AppController extends ChangeNotifier {
     NotificationSettingsStore? notificationSettingsStore,
     AppStateStore? appStateStore,
     Duration appStateSaveDelay = const Duration(milliseconds: 250),
-    ReconnectBackoff? autoConnectBackoff,
-    ReconnectTimerFactory? autoConnectTimerFactory,
     Duration statusRefreshInterval = const Duration(minutes: 5),
     ReconnectTimerFactory? statusRefreshTimerFactory,
   }) => AppController._(
@@ -64,8 +62,6 @@ class AppController extends ChangeNotifier {
     notificationSettingsStore,
     appStateStore,
     appStateSaveDelay,
-    autoConnectBackoff,
-    autoConnectTimerFactory,
     statusRefreshInterval,
     statusRefreshTimerFactory,
   );
@@ -80,15 +76,9 @@ class AppController extends ChangeNotifier {
     this._settingsStore,
     this._appStateStore,
     this._appStateSaveDelay,
-    ReconnectBackoff? autoConnectBackoff,
-    ReconnectTimerFactory? autoConnectTimerFactory,
     this._statusRefreshInterval,
     ReconnectTimerFactory? statusRefreshTimerFactory,
-  ) : _autoConnects = ReconnectCoordinator(
-        backoff: autoConnectBackoff,
-        timerFactory: autoConnectTimerFactory,
-      ),
-      _statusRefreshTimerFactory =
+  ) : _statusRefreshTimerFactory =
           statusRefreshTimerFactory ??
           ((delay, callback) => Timer(delay, callback));
 
@@ -103,7 +93,6 @@ class AppController extends ChangeNotifier {
   final NotificationSettingsStore? _settingsStore;
   final AppStateStore? _appStateStore;
   final Duration _appStateSaveDelay;
-  final ReconnectCoordinator _autoConnects;
   final Duration _statusRefreshInterval;
   final ReconnectTimerFactory _statusRefreshTimerFactory;
 
@@ -131,6 +120,7 @@ class AppController extends ChangeNotifier {
   Future<void>? _settingsLoadFuture;
   Future<void>? _appStateLoadFuture;
   Future<void> _settingsWrite = Future<void>.value();
+  Future<void> _nativeSettingsSync = Future<void>.value();
   Future<void> _appStateWrite = Future<void>.value();
   int _appStateSaveGeneration = 0;
   Timer? _appStateSaveTimer;
@@ -146,6 +136,8 @@ class AppController extends ChangeNotifier {
   bool _bluetoothSettingsRequired = false;
   bool _notificationPermissionsSettingsRequired = false;
   bool _batteryOptimizationRequired = false;
+  bool _companionDeviceSupported = false;
+  bool _companionDeviceAssociated = false;
 
   WatchLinkState get linkState => _linkState;
   WatchDevice? get connectedDevice => _connectedDevice;
@@ -182,6 +174,8 @@ class AppController extends ChangeNotifier {
       _notificationPermissionsSettingsRequired;
 
   bool get batteryOptimizationRequired => _batteryOptimizationRequired;
+  bool get companionDeviceSupported => _companionDeviceSupported;
+  bool get companionDeviceAssociated => _companionDeviceAssociated;
 
   /// Запускает подписки, восстанавливает состояние и автоматически
   /// подключается к сохранённым часам.
@@ -196,6 +190,9 @@ class AppController extends ChangeNotifier {
     ]);
     _subscription = _transport.events.listen(_onEvent);
     unawaited(_appStateLoadFuture!.then((_) => _autoConnectLastDevice()));
+    unawaited(
+      _settingsLoadFuture!.then((_) => _queueNativeNotificationSettingsSync()),
+    );
     final bridge = _notificationBridge;
     if (bridge != null) {
       _notificationSubscription = bridge.notifications.listen(
@@ -219,6 +216,7 @@ class AppController extends ChangeNotifier {
       ),
     );
     unawaited(refreshBatteryOptimization());
+    unawaited(refreshCompanionDevice());
     return _initializationFuture!;
   }
 
@@ -259,21 +257,16 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> connect(WatchDevice device) async {
-    _autoConnects.cancel();
-    await _connect(device);
-  }
+  Future<void> connect(WatchDevice device) => _connect(device);
 
-  Future<_ConnectionAttemptResult> _connect(WatchDevice device) async {
-    if (_linkState == WatchLinkState.connected) {
-      return _ConnectionAttemptResult.succeeded;
-    }
+  Future<void> _connect(WatchDevice device) async {
+    if (_linkState == WatchLinkState.connected) return;
     _connectionChanged = true;
     if (!await _ensurePermissions(
       _permissions.ensureConnectPermissions,
       'подключение к часам',
     )) {
-      return _ConnectionAttemptResult.stopped;
+      return;
     }
     _lastError = null;
     _linkState = WatchLinkState.connecting;
@@ -281,44 +274,21 @@ class AppController extends ChangeNotifier {
     notifyListeners();
     try {
       await _transport.connect(device);
-      return _ConnectionAttemptResult.succeeded;
     } catch (error) {
       _linkState = WatchLinkState.disconnected;
       _connectedDevice = null;
       _lastError = 'Не удалось подключиться: $error';
       notifyListeners();
-      return _ConnectionAttemptResult.retry;
     }
   }
 
   Future<void> _autoConnectLastDevice() async {
     final device = _lastDevice;
     if (device == null || _disposed || isConnected || isConnecting) return;
-    final result = await _connect(device);
-    if (result != _ConnectionAttemptResult.retry ||
-        _disposed ||
-        isConnected ||
-        isConnecting ||
-        _lastDevice?.id != device.id) {
-      return;
-    }
-    _autoConnects.start(device, _attemptAutoConnect);
-  }
-
-  Future<bool> _attemptAutoConnect(WatchDevice device, int generation) async {
-    if (generation != _autoConnects.generation ||
-        _disposed ||
-        isConnected ||
-        isConnecting ||
-        _lastDevice?.id != device.id) {
-      return true;
-    }
-    final result = await _connect(device);
-    return result != _ConnectionAttemptResult.retry;
+    await _connect(device);
   }
 
   Future<void> disconnect() async {
-    _autoConnects.cancel();
     _cancelStatusRefresh();
     _connectionChanged = true;
     if (_lastDevice != null) {
@@ -468,6 +438,7 @@ class AppController extends ChangeNotifier {
       _notificationSettings = settings;
       notifyListeners();
       _queueSettingsSave();
+      _queueNativeNotificationSettingsSync();
     }
     final sent = await _send(SetNotificationSettingsCommand(settings));
     // Дожидаемся записи, запущенной этим изменением (и предыдущих): так
@@ -622,6 +593,36 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshCompanionDevice() async {
+    final bridge = _watchConnectionBridge;
+    if (bridge == null) return;
+    try {
+      final supported = await bridge.isCompanionDeviceSupported();
+      final associated =
+          supported && await bridge.isCompanionDeviceAssociated();
+      if (_disposed) return;
+      _companionDeviceSupported = supported;
+      _companionDeviceAssociated = associated;
+      notifyListeners();
+    } catch (error) {
+      debugPrint('Не удалось проверить системное сопровождение: $error');
+    }
+  }
+
+  Future<void> associateCompanionDevice() async {
+    final bridge = _watchConnectionBridge;
+    final device = _connectedDevice ?? _lastDevice;
+    if (bridge == null || device == null) return;
+    try {
+      final associated = await bridge.associateCompanionDevice(device);
+      if (_disposed) return;
+      _companionDeviceAssociated = associated;
+      notifyListeners();
+    } catch (error) {
+      _fail('Не удалось включить системное сопровождение: $error');
+    }
+  }
+
   /// Проверяет/запрашивает Bluetooth-разрешения до смены состояния.
   ///
   /// При отказе состояние не меняется и транспорт не вызывается: ошибка
@@ -672,17 +673,19 @@ class AppController extends ChangeNotifier {
     return false;
   }
 
-  /// Пересылает системное уведомление на часы.
-  ///
-  /// События, пришедшие без подключения или при выключенных уведомлениях,
-  /// отбрасываются без буферизации: очередь «на потом» создавала бы
-  /// рассинхрон с тем, что пользователь уже видел на телефоне.
-  ///
-  /// Отброшенные мостом события ([AndroidNotification.dropped]) и решения
-  /// фильтров журналируются (без текста сообщения — только package/appId),
-  /// чтобы по журналу было видно, где умирает уведомление. Отбросы «нет
-  /// подключения» не журналируются: при отключённых часах они зафлудили бы
-  /// журнал уведомлениями всех приложений.
+  void _queueNativeNotificationSettingsSync() {
+    final bridge = _notificationBridge;
+    if (bridge == null) return;
+    final settings = _notificationSettings;
+    _nativeSettingsSync = _nativeSettingsSync.then((_) async {
+      try {
+        await bridge.syncSettings(settings);
+      } catch (error) {
+        debugPrint('Не удалось синхронизировать настройки уведомлений: $error');
+      }
+    });
+  }
+
   Future<void> _onSystemNotification(AndroidNotification event) async {
     if (event.dropped) {
       _appendLog(
@@ -698,60 +701,34 @@ class AppController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (!isConnected) return;
-    // Ждём восстановление настроек, иначе первое событие после запуска
-    // фильтровалось бы по стартовым значениям (а не по сохранённым) и молча
-    // терялось.
-    final load = _settingsLoadFuture;
-    if (load != null) await load;
-    if (_disposed || !isConnected) return;
-    final settings = _notificationSettings;
-    if (!settings.enabled) return;
-    // Каждый источник фильтруется своим переключателем: звонки (appId 0) —
-    // incomingCalls, SMS (appId 1) — sms, мессенджеры (2..15) — messengers,
-    // «прочие» (16, включая MAX) — otherApps.
-    final allowed = switch (event.appId) {
-      PushAppId.incomingCall => settings.incomingCalls,
-      PushAppId.sms => settings.sms,
-      PushAppId.other => settings.otherApps,
-      _ => settings.messengers,
-    };
-    if (!allowed) {
-      _appendLog(
-        BleLogEntry(
-          timestamp: _clock(),
-          direction: LogDirection.system,
-          message:
-              'Уведомление ${event.packageName} пропущено: '
-              'категория выключена',
-          detail: _notificationDiagnostic(event),
-        ),
-      );
-      notifyListeners();
-      return;
-    }
-    try {
-      await _transport.sendNotification(
-        PushNotification(
-          appId: event.appId,
-          title: event.title,
-          body: event.text,
-        ),
-      );
-      _appendLog(
-        BleLogEntry(
-          timestamp: _clock(),
-          direction: LogDirection.system,
-          message: 'Уведомление ${event.packageName} отправлено на часы',
-          detail: _notificationDiagnostic(event),
-        ),
-      );
-      notifyListeners();
-    } catch (error) {
-      _fail(
-        'Уведомление «${event.title.isEmpty ? event.text : event.title}» '
-        'не доставлено на часы: $error',
-      );
+    switch (event.dispatchStatus) {
+      case 'filtered':
+        _appendLog(
+          BleLogEntry(
+            timestamp: _clock(),
+            direction: LogDirection.system,
+            message:
+                'Уведомление ${event.packageName} пропущено: '
+                'категория выключена',
+            detail: _notificationDiagnostic(event),
+          ),
+        );
+        notifyListeners();
+      case 'sent':
+        _appendLog(
+          BleLogEntry(
+            timestamp: _clock(),
+            direction: LogDirection.system,
+            message: 'Уведомление ${event.packageName} отправлено на часы',
+            detail: _notificationDiagnostic(event),
+          ),
+        );
+        notifyListeners();
+      case 'error':
+        _fail(
+          'Уведомление ${event.packageName} не доставлено: '
+          '${event.error ?? 'неизвестная ошибка'}',
+        );
     }
   }
 
@@ -759,6 +736,8 @@ class AppController extends ChangeNotifier {
     'appId ${event.appId}',
     if (event.notificationKey != null) 'key ${event.notificationKey}',
     if (event.contentHash != null) 'hash ${event.contentHash}',
+    if (event.dispatchStatus != null) 'status ${event.dispatchStatus}',
+    if (event.error != null) 'error ${event.error}',
     'posted ${event.postedAt.toIso8601String()}',
   ].join('; ');
 
@@ -983,7 +962,6 @@ class AppController extends ChangeNotifier {
         }
         notifyListeners();
       case WatchConnected(:final device):
-        _autoConnects.cancel();
         _connectionChanged = true;
         _connectedDevice = device;
         _lastDevice = device;
@@ -991,6 +969,7 @@ class AppController extends ChangeNotifier {
         _lastError = null;
         _queueAppStateSave(immediate: true);
         _scheduleStatusRefresh();
+        unawaited(refreshCompanionDevice());
         notifyListeners();
       case WatchDisconnected(:final reconnectScheduled):
         _cancelStatusRefresh();
@@ -1066,7 +1045,6 @@ class AppController extends ChangeNotifier {
   void dispose() {
     _queueAppStateSave(immediate: true);
     _disposed = true;
-    _autoConnects.cancel();
     _cancelStatusRefresh();
     _subscription?.cancel();
     _notificationSubscription?.cancel();

@@ -2,7 +2,6 @@ package com.sportplus.sportplus
 
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,36 +9,22 @@ import android.os.PowerManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private var eventSink: EventChannel.EventSink? = null
+    private var notificationEventSink: EventChannel.EventSink? = null
+    private var watchEventSink: EventChannel.EventSink? = null
+    private lateinit var watchRuntime: WatchConnectionRuntime
+    private var companionController: CompanionDeviceController? = null
 
-    /**
-     * Движок кэшируется и НЕ уничтожается вместе с Activity: BLE-соединение
-     * и Dart-изоляты принадлежат движку, а [WatchConnectionService] лишь
-     * удерживает процесс. Без кэша свайп из recents уничтожал бы движок
-     * (и транспорт) даже с живым foreground-сервисом.
-     */
-    override fun provideFlutterEngine(context: Context): FlutterEngine {
-        FlutterEngineCache.getInstance().get(FLUTTER_ENGINE_ID)?.let { return it }
-        // applicationContext, чтобы кэшированный движок не удерживал
-        // уничтоженную Activity; Activity плагины получают через
-        // ActivityAware при attach.
-        val engine = FlutterEngine(context.applicationContext)
-        FlutterEngineCache.getInstance().put(FLUTTER_ENGINE_ID, engine)
-        return engine
-    }
-
-    override fun shouldDestroyEngineWithHost(): Boolean = false
-
-    // Вызывается при каждом attach Activity к движку. Дублирования каналов
-    // нет: setMethodCallHandler/setStreamHandler заменяют обработчики по
-    // имени канала в messenger движка, а не добавляют новые.
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        watchRuntime = WatchConnectionRuntime.get(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            companionController = CompanionDeviceController(this)
+        }
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             NOTIFICATION_ACCESS_CHANNEL,
@@ -51,54 +36,154 @@ class MainActivity : FlutterActivity() {
                     openNotificationAccessSettings()
                     result.success(null)
                 }
-                // Вызывается из Dart после выдачи READ_PHONE_STATE /
-                // READ_CALL_LOG: сервис перепроверяет разрешения и включает
-                // прослушку входящих звонков без перезапуска.
                 "refreshCallStateListener" ->
-                    result.success(
-                        NotificationBridgeService.refreshCallStateListener(),
+                    result.success(NotificationBridgeService.refreshCallStateListener())
+                "syncNotificationSettings" -> {
+                    watchRuntime.store.saveNotificationSettings(
+                        NativeNotificationSettings(
+                            enabled = call.argument<Boolean>("enabled") ?: true,
+                            incomingCalls = call.argument<Boolean>("incomingCalls") ?: false,
+                            sms = call.argument<Boolean>("sms") ?: false,
+                            messengers = call.argument<Boolean>("messengers") ?: false,
+                            otherApps = call.argument<Boolean>("otherApps") ?: false,
+                        ),
                     )
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
+
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             WATCH_CONNECTION_CHANNEL,
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> {
-                    startWatchConnectionService(call.argument<String>("deviceName"))
-                    result.success(true)
-                }
-                "stop" -> {
-                    stopWatchConnectionService()
+                "startScan" -> {
+                    watchRuntime.startScan()
                     result.success(null)
                 }
-                "isRunning" -> result.success(WatchConnectionService.isRunning)
+                "stopScan" -> {
+                    watchRuntime.stopScan()
+                    result.success(null)
+                }
+                "connect" -> {
+                    val id = call.argument<String>("deviceId")
+                    val name = call.argument<String>("deviceName")
+                    if (id.isNullOrBlank() || name.isNullOrBlank()) {
+                        result.error("invalid_device", "Не указаны часы", null)
+                    } else {
+                        try {
+                            WatchConnectionService.connect(this, id, name)
+                            result.success(null)
+                        } catch (error: Exception) {
+                            result.error("connect_failed", error.message, null)
+                        }
+                    }
+                }
+                "disconnect" -> {
+                    WatchConnectionService.disconnect(this)
+                    result.success(null)
+                }
+                "getState" -> result.success(watchRuntime.state())
+                "sendNotification" -> {
+                    val appId = call.argument<Int>("appId")
+                    if (appId == null || appId !in 0..16) {
+                        result.error("invalid_notification", "Некорректный appId", null)
+                    } else {
+                        watchRuntime.sendNotification(
+                            appId,
+                            call.argument<String>("title") ?: "",
+                            call.argument<String>("body") ?: "",
+                        ) { success, message ->
+                            if (success) {
+                                result.success(null)
+                            } else {
+                                result.error("notification_failed", message, null)
+                            }
+                        }
+                    }
+                }
+                "writeFrame" -> {
+                    val frame = call.argument<ByteArray>("frame")
+                    if (frame == null) {
+                        result.error("invalid_frame", "Кадр не передан", null)
+                    } else {
+                        watchRuntime.writeFrame(frame) { success, message ->
+                            if (success) {
+                                result.success(null)
+                            } else {
+                                result.error("write_failed", message, null)
+                            }
+                        }
+                    }
+                }
                 "isIgnoringBatteryOptimizations" ->
                     result.success(isIgnoringBatteryOptimizations())
                 "requestIgnoreBatteryOptimizations" -> {
                     requestIgnoreBatteryOptimizations()
                     result.success(null)
                 }
+                "isCompanionDeviceSupported" ->
+                    result.success(companionController?.isSupported == true)
+                "isCompanionDeviceAssociated" ->
+                    result.success(companionController?.isAssociated() == true)
+                "associateCompanionDevice" -> {
+                    val id = call.argument<String>("deviceId")
+                    val name = call.argument<String>("deviceName")
+                    if (id.isNullOrBlank() || name.isNullOrBlank()) {
+                        result.error("invalid_device", "Не указаны часы", null)
+                    } else {
+                        val controller = companionController
+                        if (controller == null) {
+                            result.success(false)
+                        } else {
+                            controller.associate(id, name, result)
+                        }
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WATCH_CONNECTION_EVENTS_CHANNEL,
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                events ?: return
+                watchEventSink = events
+                WatchEvents.attach(events)
+            }
+
+            override fun onCancel(arguments: Any?) {
+                WatchEvents.detach(watchEventSink)
+                watchEventSink = null
+            }
+        })
+
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             NOTIFICATION_EVENTS_CHANNEL,
         ).setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 events ?: return
-                eventSink = events
+                notificationEventSink = events
                 NotificationEventHub.attach(events)
             }
 
             override fun onCancel(arguments: Any?) {
-                NotificationEventHub.detach(eventSink)
-                eventSink = null
+                NotificationEventHub.detach(notificationEventSink)
+                notificationEventSink = null
             }
         })
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (companionController?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun isNotificationAccessEnabled(): Boolean {
@@ -116,8 +201,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openNotificationAccessSettings() {
-        // Строковый action вместо константы — работает и ниже API 22, где
-        // Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS ещё нет.
         startActivity(
             Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -146,35 +229,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun startWatchConnectionService(deviceName: String?) {
-        val intent = Intent(this, WatchConnectionService::class.java)
-            .setAction(WatchConnectionService.ACTION_START)
-            .putExtra(WatchConnectionService.EXTRA_DEVICE_NAME, deviceName)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
-        }
-    }
-
-    private fun stopWatchConnectionService() {
-        val intent = Intent(this, WatchConnectionService::class.java)
-        if (WatchConnectionService.isRunning) {
-            // Через ACTION_STOP, чтобы сервис снял уведомление и сбросил
-            // флаг isRunning до stopSelf().
-            startService(intent.setAction(WatchConnectionService.ACTION_STOP))
-        } else {
-            stopService(intent)
-        }
-    }
-
     private companion object {
-        const val FLUTTER_ENGINE_ID = "sportplus_main_engine"
         const val NOTIFICATION_ACCESS_CHANNEL =
             "com.sportplus.sportplus/notification_access"
         const val NOTIFICATION_EVENTS_CHANNEL =
             "com.sportplus.sportplus/notification_events"
         const val WATCH_CONNECTION_CHANNEL =
             "com.sportplus.sportplus/watch_connection"
+        const val WATCH_CONNECTION_EVENTS_CHANNEL =
+            "com.sportplus.sportplus/watch_connection_events"
     }
 }

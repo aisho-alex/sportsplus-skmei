@@ -30,10 +30,10 @@ import java.security.MessageDigest
  * BroadcastReceiver на `PHONE_STATE` ниже (`PhoneStateReceiver.java`).
  * SMS (appId 1) приходят отдельно — из [SmsReceiver] по манифесту.
  *
- * Сервис работает независимо от Activity и даже без Flutter engine, поэтому
- * события складываются в [NotificationEventHub] и буферизуются, пока Dart
- * не подпишется на EventChannel. Буфер живёт только в памяти процесса —
- * при принудительной остановке процесса неотправленные события теряются.
+ * События передаются напрямую в [WatchNotificationDispatcher], который
+ * фильтрует категории и ставит кадры в очередь нативного BLE-сервиса.
+ * Flutter engine для доставки не требуется. [NotificationEventHub] хранит
+ * только ограниченный буфер диагностики для открытого UI.
  */
 class NotificationBridgeService : NotificationListenerService() {
 
@@ -144,7 +144,7 @@ class NotificationBridgeService : NotificationListenerService() {
     private fun onIncomingCall(number: String?) {
         if (number.isNullOrBlank()) return
         val name = ContactLookup.displayName(this, number)
-        NotificationEventHub.post(
+        WatchNotificationDispatcher.dispatch(this,
             mapOf(
                 "appId" to NotificationAppIds.INCOMING_CALL,
                 "title" to (name ?: number),
@@ -184,7 +184,7 @@ class NotificationBridgeService : NotificationListenerService() {
         if (appId == NotificationAppIds.QQ && title == "“QQ”正在运行") return
         if (appId == NotificationAppIds.WHATSAPP && title.isBlank()) return
 
-        NotificationEventHub.post(
+        WatchNotificationDispatcher.dispatch(this,
             mapOf(
                 "appId" to appId,
                 "title" to title,
@@ -246,7 +246,7 @@ class NotificationBridgeService : NotificationListenerService() {
      */
     private fun postDropped(sbn: StatusBarNotification, appId: Int, reason: String) {
         if (!NotificationAppIds.isDiagnosticPackage(sbn.packageName)) return
-        NotificationEventHub.post(
+        WatchNotificationDispatcher.dispatch(this,
             mapOf(
                 "appId" to appId,
                 "title" to "",

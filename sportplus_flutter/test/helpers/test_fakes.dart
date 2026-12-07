@@ -19,6 +19,7 @@ class FakeNotificationBridge implements NotificationBridge {
   bool accessGranted = false;
   Object? accessError;
   int openSettingsCalls = 0;
+  final syncedSettings = <NotificationSettings>[];
 
   void emit(AndroidNotification notification) => _controller.add(notification);
 
@@ -38,11 +39,20 @@ class FakeNotificationBridge implements NotificationBridge {
   Future<void> openNotificationAccessSettings() async {
     openSettingsCalls++;
   }
+
+  @override
+  Future<void> syncSettings(NotificationSettings settings) async {
+    syncedSettings.add(settings);
+  }
 }
 
 class FakeWatchConnectionBridge implements WatchConnectionBridge {
   bool ignoringBatteryOptimizations = false;
+  bool companionSupported = false;
+  bool companionAssociated = false;
+  bool associationResult = true;
   var requestIgnoreCalls = 0;
+  final associatedDevices = <WatchDevice>[];
 
   @override
   Future<bool> isIgnoringBatteryOptimizations() async =>
@@ -55,13 +65,17 @@ class FakeWatchConnectionBridge implements WatchConnectionBridge {
   }
 
   @override
-  Future<bool> isRunning() async => false;
+  Future<bool> isCompanionDeviceSupported() async => companionSupported;
 
   @override
-  Future<bool> start({String? deviceName}) async => true;
+  Future<bool> isCompanionDeviceAssociated() async => companionAssociated;
 
   @override
-  Future<void> stop() async {}
+  Future<bool> associateCompanionDevice(WatchDevice device) async {
+    associatedDevices.add(device);
+    companionAssociated = associationResult;
+    return associationResult;
+  }
 }
 
 /// Fake-транспорт, записывающий отправленные уведомления и команды.
@@ -206,6 +220,8 @@ AndroidNotification systemNotification({
   String? dropReason,
   String? notificationKey,
   String? contentHash,
+  String? dispatchStatus,
+  String? error,
 }) {
   return AndroidNotification(
     appId: appId,
@@ -217,6 +233,8 @@ AndroidNotification systemNotification({
     dropReason: dropReason,
     notificationKey: notificationKey,
     contentHash: contentHash,
+    dispatchStatus: dispatchStatus,
+    error: error,
   );
 }
 

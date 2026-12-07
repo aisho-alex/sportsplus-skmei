@@ -2,6 +2,7 @@
     <!-- BLE для связи с часами (flutter_blue_plus). Приложение не выводит
          геолокацию из BLE, поэтому сканирование с neverForLocation. -->
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
     <!-- Android 12 (API 31)+ -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
@@ -31,6 +32,11 @@
     <!-- Foreground-сервис, удерживающий BLE при сворачивании -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_WATCH" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND" />
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Системный запрос устойчивой BLE-работы в фоне; открывается только
          по явному действию пользователя. -->
@@ -83,14 +89,31 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
-        <!-- Foreground-сервис: удерживает процесс и BLE-соединение при
-             сворачивании/свайпе. stopWithTask=false — свайп из recents
-             не останавливает сервис. Запуск/останов из Dart. -->
+        <!-- Foreground-сервис владеет GATT и восстанавливает сохранённые
+             часы после перезапуска процесса. -->
         <service
             android:name=".WatchConnectionService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice"
             android:stopWithTask="false" />
+        <service
+            android:name=".WatchCompanionService"
+            android:label="Sports+"
+            android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.companion.CompanionDeviceService" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".WatchStartupReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

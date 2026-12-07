@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sportplus/core/connection/watch_connection_bridge.dart';
+import 'package:sportplus/core/models/watch_device.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,73 +14,53 @@ void main() {
     messenger.setMockMethodCallHandler(channel, null);
   });
 
-  group('AndroidWatchConnectionBridge', () {
-    test('start отправляет deviceName и возвращает ответ платформы', () async {
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return true;
-      });
-
-      final bridge = AndroidWatchConnectionBridge();
-      expect(await bridge.start(deviceName: 'SKMEI 1301'), isTrue);
-
-      expect(calls.single.method, 'start');
-      expect(calls.single.arguments, {'deviceName': 'SKMEI 1301'});
+  test('проверка и запрос оптимизации используют нативный канал', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'isIgnoringBatteryOptimizations' ? false : null;
     });
+    final bridge = AndroidWatchConnectionBridge();
 
-    test('start без имени устройства передаёт null', () async {
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return true;
-      });
+    expect(await bridge.isIgnoringBatteryOptimizations(), isFalse);
+    await bridge.requestIgnoreBatteryOptimizations();
 
-      await AndroidWatchConnectionBridge().start();
-      expect(calls.single.arguments, {'deviceName': null});
+    expect(calls.map((call) => call.method), [
+      'isIgnoringBatteryOptimizations',
+      'requestIgnoreBatteryOptimizations',
+    ]);
+  });
+
+  test('companion status и association используют нативный канал', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return switch (call.method) {
+        'isCompanionDeviceSupported' => true,
+        'isCompanionDeviceAssociated' => false,
+        'associateCompanionDevice' => true,
+        _ => null,
+      };
     });
+    final bridge = AndroidWatchConnectionBridge();
 
-    test('stop вызывает нативный stop', () async {
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return null;
-      });
+    expect(await bridge.isCompanionDeviceSupported(), isTrue);
+    expect(await bridge.isCompanionDeviceAssociated(), isFalse);
+    expect(
+      await bridge.associateCompanionDevice(
+        const WatchDevice(id: 'AA:BB', name: 'XWatch'),
+      ),
+      isTrue,
+    );
+    expect(calls.last.arguments, {'deviceId': 'AA:BB', 'deviceName': 'XWatch'});
+  });
 
-      await AndroidWatchConnectionBridge().stop();
-      expect(calls.single.method, 'stop');
-    });
+  test('отсутствие нативного ответа даёт безопасные значения', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async => null);
+    final bridge = AndroidWatchConnectionBridge();
 
-    test('isRunning возвращает ответ платформы', () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'isRunning');
-        return true;
-      });
-      expect(await AndroidWatchConnectionBridge().isRunning(), isTrue);
-    });
-
-    test('проверка и запрос оптимизации используют нативный канал', () async {
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
-        return call.method == 'isIgnoringBatteryOptimizations' ? false : null;
-      });
-      final bridge = AndroidWatchConnectionBridge();
-
-      expect(await bridge.isIgnoringBatteryOptimizations(), isFalse);
-      await bridge.requestIgnoreBatteryOptimizations();
-
-      expect(calls.map((call) => call.method), [
-        'isIgnoringBatteryOptimizations',
-        'requestIgnoreBatteryOptimizations',
-      ]);
-    });
-
-    test('без нативного ответа start/isRunning дают false', () async {
-      messenger.setMockMethodCallHandler(channel, (call) async => null);
-      final bridge = AndroidWatchConnectionBridge();
-      expect(await bridge.start(), isFalse);
-      expect(await bridge.isRunning(), isFalse);
-    });
+    expect(await bridge.isIgnoringBatteryOptimizations(), isTrue);
+    expect(await bridge.isCompanionDeviceSupported(), isFalse);
+    expect(await bridge.isCompanionDeviceAssociated(), isFalse);
   });
 }

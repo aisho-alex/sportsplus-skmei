@@ -87,30 +87,40 @@ sound/vibration event `0x4D` is sent.
 
 ## Background operation
 
-After connection, `WatchConnectionService` starts with the `connectedDevice`
-type, and the Flutter engine is kept in `FlutterEngineCache`. On link loss,
-reconnection attempts run at 1, 2, 4, 8, 16 and then every 30 seconds. An
-explicit disconnect stops the cycle and the foreground service.
+`WatchConnectionService` is a native foreground service of type
+`connectedDevice` and the sole owner of `BluetoothGatt`. It performs FFF0
+discovery, subscribes to FFF7, completes the time-sync/configuration handshake,
+serializes every write and reconnects with Android autoConnect. The MAC address
+and auto-connect opt-in are stored natively. After process reclaim,
+`START_STICKY` recreates the actual GATT client without an Activity or Flutter
+engine. An explicit disconnect stops both the service and autoConnect.
 
-Force-stopping the process ends the active BLE connection, but the saved
-history, settings and last device are restored on the next launch. Connection
-is re-established automatically without a new scan; temporary errors use the
-same retry schedule. An explicit disconnect stops the automatic cycle.
+Flutter uses the native backend for scanning and commands while the existing
+Dart codec parses watch responses. Closing an Activity only detaches the UI;
+reopening it restores the current state snapshot without dropping GATT.
 
-A temporary link loss is shown as a "Reconnecting…" status and written to the
-log, but does not queue SnackBars: no user action is needed. If the system
-restricts background work, the connection card offers to open the system
-battery optimization exemption request. On some skins, including TECNO Hiber,
-a vendor-specific autostart or power-saving setting may also be required; a
-foreground service alone does not override such freezing.
+Calls, SMS and system notifications are filtered and sent by a native dispatcher
+through the same GATT queue. Flutter receives delivery diagnostics only. A link
+loss cancels the remaining frames of a message; old notifications are not queued
+for later delivery.
+
+On Android 12+, "Improve background connection" opens the system Companion
+Device association. On Android 13+, the app also observes watch presence so the
+system can wake the connection when the watch appears. Saved connections are
+restored after reboot and package updates as well. Open the app once after
+installing this version to migrate the last device and settings into native
+storage.
+
+Force Stop requires a manual launch, as intended by Android. Some skins,
+including TECNO Hiber, may additionally require vendor autostart or background
+permission; the service cannot override a full user or OEM restriction. The
+connection card still offers the battery optimization exemption request.
 
 Right after connection, battery level, the current activity summary and alarms
-are requested. While connected, state refreshes every 5 minutes. The full
-15-day history is refreshed with a button on the "History" screen. The Android
-write error `GATT_ERROR 133` is treated as link loss and triggers the regular
-reconnection flow. A zeroed battery response from Skmei 1301 is an echo
-without a measurement and is logged as "battery not provided" rather than
-`0 %`.
+are requested. While the Flutter UI is running, state refreshes every 5 minutes.
+The full 15-day history is refreshed with a button on the "History" screen. A
+zeroed battery response from Skmei 1301 is an echo without a measurement and is
+logged as "battery not provided" rather than `0 %`.
 
 ## Checks
 

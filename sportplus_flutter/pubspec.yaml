@@ -32,9 +32,6 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  # Android BLE-транспорт. Версия 2.3.16 — актуальная на pub.dev
-  # (Dart ^3.0.0, Flutter >=3.7.0); плагин рекомендует точный пин.
-  flutter_blue_plus: 2.3.16
   # Runtime-разрешения Android. Версия 13.0.2 — актуальная на pub.dev
   # (Dart ^3.6.0, Flutter >=3.24.0); плагин рекомендует точный пин.
   permission_handler: 13.0.2

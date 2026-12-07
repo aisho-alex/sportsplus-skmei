@@ -10,25 +10,15 @@
 /// уже совпадает с [PushAppId], так что событие можно напрямую передавать в
 /// `PushMessages.notifyEvent` / `PushMessages.textFrames`.
 ///
-/// Ограничения:
-/// - уведомления до подписки Dart буферизуются в памяти процесса
-///   (до 100 штук, при переполнении старые отбрасываются); после сворачивания
-///   процесс удерживает WatchConnectionService, при принудительной остановке
-///   буфер и BLE-соединение теряются;
-/// - appId 0 (входящий звонок) публикует [NotificationBridgeService] через
-///   PhoneStateListener (регистрация — после выдачи READ_PHONE_STATE /
-///   READ_CALL_LOG, см. `refreshCallStateListener` и
-///   `NotificationPermissions.ensureCallPermissions`), appId 1 (SMS) —
-///   манифестный `SmsReceiver`; у обоих `packageName` синтетический
-///   (`sportplus.telephony.call` / `sportplus.telephony.sms`);
-/// - отброшенные мостом уведомления от отслеживаемых пакетов приходят с
-///   `dropped = true` и причиной в `dropReason` — для журнала диагностики;
-/// - отправка на часы (0x4D + текстовые кадры) — забота вызывающего кода,
-///   мост только доставляет события.
+/// Доставка выполняется нативным `WatchNotificationDispatcher`: Flutter
+/// получает только диагностические события sent/filtered/error. До подписки
+/// UI буферизуются до 100 диагностических записей; сами уведомления на часы
+/// в Dart не буферизуются и не отправляются повторно.
 library;
 
 import 'package:flutter/services.dart';
 
+import '../models/notification_settings.dart';
 import '../protocol/push_messages.dart';
 
 /// Одно системное уведомление, отображённое на appId Sports+.
@@ -43,6 +33,8 @@ class AndroidNotification {
     this.dropReason,
     this.notificationKey,
     this.contentHash,
+    this.dispatchStatus,
+    this.error,
   });
 
   /// Код приложения-источника, 0..16 — константы [PushAppId].
@@ -75,6 +67,8 @@ class AndroidNotification {
 
   /// Первые 32 бита SHA-256 содержимого; сам текст в диагностику не входит.
   final String? contentHash;
+  final String? dispatchStatus;
+  final String? error;
 
   factory AndroidNotification.fromMap(Map<Object?, Object?> map) {
     return AndroidNotification(
@@ -89,6 +83,8 @@ class AndroidNotification {
       dropReason: map['dropReason'] as String?,
       notificationKey: map['notificationKey'] as String?,
       contentHash: map['contentHash'] as String?,
+      dispatchStatus: map['dispatchStatus'] as String?,
+      error: map['error'] as String?,
     );
   }
 
@@ -111,6 +107,8 @@ abstract interface class NotificationBridge {
 
   /// Открывает системный экран «Доступ к уведомлениям».
   Future<void> openNotificationAccessSettings();
+
+  Future<void> syncSettings(NotificationSettings settings);
 }
 
 /// Каналы к [NotificationBridgeService] и проверка доступа к уведомлениям.
@@ -147,6 +145,16 @@ class AndroidNotificationBridge implements NotificationBridge {
   @override
   Future<void> openNotificationAccessSettings() =>
       _method.invokeMethod<void>('openNotificationAccessSettings');
+
+  @override
+  Future<void> syncSettings(NotificationSettings settings) =>
+      _method.invokeMethod<void>('syncNotificationSettings', <String, Object?>{
+        'enabled': settings.enabled,
+        'incomingCalls': settings.incomingCalls,
+        'sms': settings.sms,
+        'messengers': settings.messengers,
+        'otherApps': settings.otherApps,
+      });
 
   /// Просит нативную сторону перепроверить READ_PHONE_STATE/READ_CALL_LOG
   /// и включить прослушку входящих звонков (appId 0).

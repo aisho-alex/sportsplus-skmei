@@ -7,17 +7,15 @@ import android.provider.Telephony
 import android.telephony.SmsMessage
 
 /**
- * Входящие SMS → [NotificationEventHub] (appId 1).
+ * Входящие SMS → [WatchNotificationDispatcher] (appId 1).
  *
  * PDU декодируются по формату из extras (default `3gpp`), из массива
  * берутся адрес и тело **последнего**
  * PDU (перезапись в цикле), пустой адрес/тело отбрасываются, имя контакта —
  * из PhoneLookup, если имени нет — сам номер.
  *
- * Receiver объявлен в манифесте (SMS_RECEIVED, priority 999, exported,
- * permission BROADCAST_SMS), поэтому срабатывает и при убитом процессе —
- * но доставка на часы возможна, только если жив Flutter-движок: событие
- * при неподнятом Dart останется в буфере [NotificationEventHub].
+ * Receiver срабатывает и при выгруженном UI: dispatcher передаёт событие
+ * напрямую нативному BLE-сервису, Flutter engine для доставки не нужен.
  */
 class SmsReceiver : BroadcastReceiver() {
 
@@ -37,7 +35,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (address.isNullOrBlank() || body.isNullOrBlank()) return
 
         val name = ContactLookup.displayName(context, address!!)
-        NotificationEventHub.post(
+        WatchNotificationDispatcher.dispatch(context,
             mapOf(
                 "appId" to NotificationAppIds.SMS,
                 "title" to (name ?: address!!),

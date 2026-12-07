@@ -168,6 +168,31 @@ class ConnectionCard extends StatelessWidget {
               label: const Text('Разрешить работу в фоне'),
             ),
           ],
+          if (connected && controller.companionDeviceSupported) ...[
+            const SizedBox(height: 16),
+            if (controller.companionDeviceAssociated)
+              Text(
+                'Системное сопровождение часов включено',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              )
+            else ...[
+              Text(
+                'Разрешите Android пробуждать связь, когда часы рядом. '
+                'Обычное подключение работает и без этого разрешения.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: controller.associateCompanionDevice,
+                icon: const Icon(Icons.devices_other),
+                label: const Text('Улучшить фоновую связь'),
+              ),
+            ],
+          ],
           const SizedBox(height: 18),
           Wrap(
             spacing: 10,
