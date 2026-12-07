@@ -62,6 +62,34 @@ flutter build apk --release
 
 构建结果位于 `build/app/outputs/flutter-apk/`。
 
+## CI/CD 与 GitHub Releases
+
+[.github/workflows/android-apk.yml](../.github/workflows/android-apk.yml)
+workflow 会检查代码、运行测试，并为 pull request、`main` 分支的变更以及通过
+**Actions → Android APK** 手动触发的任务构建 `SportsPlus.apk`。APK 作为
+workflow artifact 保留 14 天。
+
+首次发布标签版本前，请在 **Settings → Secrets and variables → Actions**
+中添加四个 repository secrets：
+
+- `ANDROID_KEYSTORE_BASE64` — Base64 编码的 keystore
+  （`base64 -w 0 keystore.jks`）；
+- `ANDROID_KEYSTORE_PASSWORD` — keystore 密码；
+- `ANDROID_KEY_ALIAS` — 密钥别名；
+- `ANDROID_KEY_PASSWORD` — 密钥密码。
+
+请妥善保存原始 keystore 和密码：在手机上更新应用时必须使用相同的签名。
+无标签的构建使用 debug 签名；未配置全部四个 secrets 时，不会发布标签版本。
+
+更新 `pubspec.yaml` 中的 `version`，然后创建并推送以 `v` 开头的标签：
+
+```bash
+git tag v1.1.5
+git push origin v1.1.5
+```
+
+Workflow 会将 `SportsPlus.apk` 附加到对应的 GitHub Release。
+
 ## Android 权限
 
 应用仅在执行相应操作时请求权限：

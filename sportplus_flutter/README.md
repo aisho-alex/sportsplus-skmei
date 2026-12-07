@@ -73,6 +73,34 @@ flutter build apk --release
 
 Результаты находятся в `build/app/outputs/flutter-apk/`.
 
+## CI/CD и GitHub Releases
+
+Workflow [.github/workflows/android-apk.yml](../.github/workflows/android-apk.yml)
+проверяет код, запускает тесты и собирает `SportsPlus.apk` для pull request,
+изменений в `main` и ручного запуска через **Actions → Android APK**. APK хранится
+в артефактах workflow 14 дней.
+
+Перед первым теговым релизом добавьте в **Settings → Secrets and variables →
+Actions** четыре repository secrets:
+
+- `ANDROID_KEYSTORE_BASE64` — keystore в Base64 (`base64 -w 0 keystore.jks`);
+- `ANDROID_KEYSTORE_PASSWORD` — пароль keystore;
+- `ANDROID_KEY_ALIAS` — alias ключа;
+- `ANDROID_KEY_PASSWORD` — пароль ключа.
+
+Сохраните исходный keystore и пароли: одна и та же подпись необходима для
+обновления приложения на телефоне. Сборки без тега используют debug-подпись;
+теговый релиз без всех четырёх секретов не публикуется.
+
+Обновите `version` в `pubspec.yaml`, создайте тег с префиксом `v` и отправьте его:
+
+```bash
+git tag v1.1.5
+git push origin v1.1.5
+```
+
+Workflow прикрепит `SportsPlus.apk` к соответствующему GitHub Release.
+
 ## Разрешения Android
 
 Приложение запрашивает разрешения только для соответствующих действий:

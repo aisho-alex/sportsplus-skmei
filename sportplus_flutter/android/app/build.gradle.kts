@@ -4,6 +4,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystore = providers.environmentVariable("SPORTPLUS_KEYSTORE")
+
 android {
     namespace = "com.sportplus.sportplus"
     // permission_handler_android 13.0.2 требует compileSdk 37; flutter.compileSdkVersion
@@ -39,6 +41,17 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeystore.isPresent) {
+            create("release") {
+                storeFile = file(releaseKeystore.get())
+                storePassword = providers.environmentVariable("SPORTPLUS_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("SPORTPLUS_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("SPORTPLUS_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
             // AGP 9 включает R8 в release по умолчанию. Full-mode R8 вырезает
@@ -47,9 +60,11 @@ android {
             // регистрации плагинов важнее размера APK.
             isMinifyEnabled = false
             isShrinkResources = false
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeystore.isPresent) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

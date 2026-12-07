@@ -72,6 +72,35 @@ flutter build apk --release
 
 Outputs are placed in `build/app/outputs/flutter-apk/`.
 
+## CI/CD and GitHub Releases
+
+The [.github/workflows/android-apk.yml](../.github/workflows/android-apk.yml)
+workflow analyzes the code, runs tests and builds `SportsPlus.apk` for pull
+requests, changes to `main` and manual runs via **Actions → Android APK**. The
+APK is retained as a workflow artifact for 14 days.
+
+Before the first tagged release, add four repository secrets under **Settings →
+Secrets and variables → Actions**:
+
+- `ANDROID_KEYSTORE_BASE64` — the keystore encoded in Base64
+  (`base64 -w 0 keystore.jks`);
+- `ANDROID_KEYSTORE_PASSWORD` — the keystore password;
+- `ANDROID_KEY_ALIAS` — the key alias;
+- `ANDROID_KEY_PASSWORD` — the key password.
+
+Keep the original keystore and passwords safe: the same signature is required
+to update the app on a phone. Builds without a tag use the debug signature;
+a tagged release is not published unless all four secrets are configured.
+
+Update `version` in `pubspec.yaml`, then create and push a tag prefixed with `v`:
+
+```bash
+git tag v1.1.5
+git push origin v1.1.5
+```
+
+The workflow will attach `SportsPlus.apk` to the corresponding GitHub Release.
+
 ## Android permissions
 
 The app requests permissions only for the corresponding actions:
