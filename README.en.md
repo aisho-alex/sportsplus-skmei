@@ -32,8 +32,9 @@ Key features:
 - scanning, connecting and automatic reconnection to the watch;
 - time sync and current activity readout;
 - 15 days of steps and calories history, 7/15-day charts;
-- management of three alarm slots;
-- forwarding calls, SMS and system notifications to the watch;
+- management of three alarm slots, including one-time alarms on a selected date;
+- forwarding calls, SMS and system notifications to the watch with per-app
+  selection; Telegram uses the WeChat compatibility channel on Skmei 1301;
 - local persistence of history, settings, last device and BLE log;
 - foreground service keeping the connection alive when the app is minimized.
 

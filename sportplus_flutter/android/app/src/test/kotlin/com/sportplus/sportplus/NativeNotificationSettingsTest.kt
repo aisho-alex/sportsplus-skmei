@@ -32,6 +32,28 @@ class NativeNotificationSettingsTest {
     }
 
     @Test
+    fun `per-app selection allows Telegram without other messengers`() {
+        val settings = NativeNotificationSettings(
+            messengers = true,
+            otherApps = true,
+            enabledAppIds = setOf(NotificationAppIds.TELEGRAM),
+        )
+        assertTrue(settings.allows(NotificationAppIds.TELEGRAM))
+        assertFalse(settings.allows(NotificationAppIds.WHATSAPP))
+        assertFalse(settings.allows(NotificationAppIds.OTHER))
+    }
+
+    @Test
+    fun `empty per-app selection overrides enabled legacy categories`() {
+        val settings = NativeNotificationSettings(
+            messengers = true,
+            otherApps = true,
+            enabledAppIds = emptySet(),
+        )
+        (2..16).forEach { assertFalse(settings.allows(it)) }
+    }
+
+    @Test
     fun `safe defaults disable calls sms and apps`() {
         val settings = NativeNotificationSettings()
         (0..16).forEach { assertFalse(settings.allows(it)) }

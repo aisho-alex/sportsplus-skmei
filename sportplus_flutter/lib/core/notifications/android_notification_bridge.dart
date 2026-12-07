@@ -154,6 +154,9 @@ class AndroidNotificationBridge implements NotificationBridge {
         'sms': settings.sms,
         'messengers': settings.messengers,
         'otherApps': settings.otherApps,
+        'enabledAppIds': settings.enabledAppIds == null
+            ? null
+            : (settings.enabledAppIds!.toList()..sort()),
       });
 
   /// Просит нативную сторону перепроверить READ_PHONE_STATE/READ_CALL_LOG

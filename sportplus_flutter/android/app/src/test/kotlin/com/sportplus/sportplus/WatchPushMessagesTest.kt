@@ -16,6 +16,17 @@ class WatchPushMessagesTest {
     }
 
     @Test
+    fun `Telegram is delivered through WeChat appId`() {
+        val plan = WatchPushMessages.plan(13, "Telegram", "Test", textEnabled = true)
+        assertEquals(
+            "4D 03 00 00 00 00 00 00 00 00 00 00 00 00 00 50",
+            hex(plan[0]),
+        )
+        assertTrue(plan.drop(1).all { (it[0].toInt() and 0xff) == 0x73 })
+        assertTrue(plan.none { (it[0].toInt() and 0xff) == 0x7d })
+    }
+
+    @Test
     fun `single frame uses terminator`() {
         val frames = WatchPushMessages.textFrames(3, "", "Hi")
         assertEquals(2, frames.size)

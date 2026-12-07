@@ -35,6 +35,7 @@ enum _NotificationField {
   messengers,
   otherApps,
   vibration,
+  enabledAppIds,
 }
 
 /// Состояние приложения и единственная точка отправки команд в транспорт.
@@ -388,6 +389,10 @@ class AppController extends ChangeNotifier {
       _fail('Сначала подключите часы');
       return false;
     }
+    if (alarm.enabled && alarm.oneTimeAt?.isAfter(_clock()) == false) {
+      _fail('Для однократного будильника выберите время в будущем');
+      return false;
+    }
     _upsertAlarm(alarm);
     _sortAlarms();
     notifyListeners();
@@ -400,6 +405,10 @@ class AppController extends ChangeNotifier {
       return false;
     }
     final updated = alarm.copyWith(enabled: enabled);
+    if (updated.enabled && updated.oneTimeAt?.isAfter(_clock()) == false) {
+      _fail('Дата однократного будильника прошла — измените её');
+      return false;
+    }
     _upsertAlarm(updated);
     _sortAlarms();
     notifyListeners();
@@ -487,6 +496,28 @@ class AppController extends ChangeNotifier {
     }
     return updateNotificationSettings(
       _notificationSettings.copyWith(sms: enabled),
+    );
+  }
+
+  Future<bool> setNotificationAppEnabled(int appId, bool enabled) async {
+    if (appId < 2 || appId > 16) {
+      _fail('Некорректное приложение для уведомлений: $appId');
+      return false;
+    }
+    final current = _notificationSettings;
+    final selected = current.enabledAppIds == null
+        ? <int>{
+            for (var id = 2; id <= 16; id++)
+              if (current.isAppEnabled(id)) id,
+          }
+        : Set<int>.of(current.enabledAppIds!);
+    if (enabled) {
+      selected.add(appId);
+    } else {
+      selected.remove(appId);
+    }
+    return updateNotificationSettings(
+      current.copyWith(enabledAppIds: selected),
     );
   }
 
@@ -798,6 +829,10 @@ class AppController extends ChangeNotifier {
       vibration: _userChangedFields.contains(_NotificationField.vibration)
           ? current.vibration
           : null,
+      enabledAppIds:
+          _userChangedFields.contains(_NotificationField.enabledAppIds)
+          ? current.enabledAppIds
+          : null,
     );
   }
 
@@ -813,6 +848,8 @@ class AppController extends ChangeNotifier {
       if (before.messengers != after.messengers) _NotificationField.messengers,
       if (before.otherApps != after.otherApps) _NotificationField.otherApps,
       if (before.vibration != after.vibration) _NotificationField.vibration,
+      if (!setEquals(before.enabledAppIds, after.enabledAppIds))
+        _NotificationField.enabledAppIds,
     };
   }
 
@@ -971,13 +1008,23 @@ class AppController extends ChangeNotifier {
         _scheduleStatusRefresh();
         unawaited(refreshCompanionDevice());
         notifyListeners();
-      case WatchDisconnected(:final reconnectScheduled):
+      case WatchDisconnected(:final reconnectScheduled, :final reason):
         _cancelStatusRefresh();
         _connectedDevice = null;
         _data = null;
         _linkState = reconnectScheduled
             ? WatchLinkState.reconnecting
             : WatchLinkState.disconnected;
+        _appendLog(
+          BleLogEntry(
+            timestamp: _clock(),
+            direction: LogDirection.system,
+            message: reconnectScheduled
+                ? 'Связь с часами разорвана; выполняется переподключение'
+                : 'Часы отключены',
+            detail: reason,
+          ),
+        );
         notifyListeners();
       case WatchDataUpdated(:final data):
         _data = data;

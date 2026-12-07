@@ -326,7 +326,8 @@ object NotificationAppIds {
         "com.instagram.android" -> INSTAGRAM
         "jp.naver.line.android" -> LINE
         "com.kakao.talk" -> KAKAO_TALK
-        "org.telegram.messenger" -> TELEGRAM
+        "org.telegram.messenger", "org.telegram.messenger.web",
+        "org.telegram.plus", "org.thunderdog.challegram" -> TELEGRAM
         "com.viber.voip" -> VIBER
         "com.linkedin.android" -> LINKED_IN
         in maxPackages -> OTHER

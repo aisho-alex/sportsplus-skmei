@@ -176,7 +176,38 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('карточка «Диагностика»: три кнопки и пояснение про 0x4D', (
+  testWidgets('Telegram включается отдельно в списке приложений', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()..accessGranted = true;
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await controller.connect(FakeTransport.device);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Выбор приложений'));
+    await tester.tap(find.text('Выбор приложений'));
+    await tester.pumpAndSettle();
+    final telegram = find.widgetWithText(SwitchListTile, 'Telegram');
+    await tester.ensureVisible(telegram);
+    await tester.tap(telegram);
+    await tester.pumpAndSettle();
+
+    expect(controller.notificationSettings.enabledAppIds, {PushAppId.telegram});
+    expect(
+      controller.notificationSettings.isAppEnabled(PushAppId.telegram),
+      isTrue,
+    );
+    expect(
+      controller.notificationSettings.isAppEnabled(PushAppId.weChat),
+      isFalse,
+    );
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('карточка «Диагностика»: четыре кнопки и пояснение про 0x4D', (
     tester,
   ) async {
     await pumpPage(tester);
@@ -186,6 +217,7 @@ void main() {
 
     expect(find.text('Диагностика'), findsOneWidget);
     expect(diagnosticButton('WeChat'), findsOneWidget);
+    expect(diagnosticButton('Telegram'), findsOneWidget);
     expect(diagnosticButton('SMS'), findsOneWidget);
     expect(diagnosticButton('Звонок'), findsOneWidget);
     expect(find.textContaining('0x4D'), findsOneWidget);
@@ -200,12 +232,12 @@ void main() {
     final buttons = tester
         .widgetList<OutlinedButton>(find.byType(OutlinedButton))
         .toList();
-    expect(buttons, hasLength(3));
+    expect(buttons, hasLength(4));
     expect(buttons.every((button) => button.onPressed == null), isTrue);
     expect(find.text('Доступно при подключённых часах.'), findsOneWidget);
   });
 
-  testWidgets('диагностические кнопки отправляют appIds 3, 1 и 0', (
+  testWidgets('диагностические кнопки отправляют appIds 3, 13, 1 и 0', (
     tester,
   ) async {
     final bridge = FakeNotificationBridge()..accessGranted = true;
@@ -222,6 +254,7 @@ void main() {
 
     final buttons = <String, int>{
       'WeChat': PushAppId.weChat,
+      'Telegram': PushAppId.telegram,
       'SMS': PushAppId.sms,
       'Звонок': PushAppId.incomingCall,
     };
@@ -234,6 +267,7 @@ void main() {
 
     expect(transport.sentNotifications.map((n) => n.appId), [
       PushAppId.weChat,
+      PushAppId.telegram,
       PushAppId.sms,
       PushAppId.incomingCall,
     ]);

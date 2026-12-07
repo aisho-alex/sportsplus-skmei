@@ -6,6 +6,7 @@ class WatchAlarm {
     required this.minute,
     required this.enabled,
     required this.weekdays,
+    this.oneTimeAt,
   });
 
   final String id;
@@ -13,6 +14,11 @@ class WatchAlarm {
   final int minute;
   final bool enabled;
   final Set<int> weekdays;
+
+  /// Дата и время единственного срабатывания; `null` — повтор по дням недели.
+  final DateTime? oneTimeAt;
+
+  bool get isOneTime => oneTimeAt != null;
 
   WatchAlarm copyWith({
     int? hour,
@@ -26,6 +32,7 @@ class WatchAlarm {
       minute: minute ?? this.minute,
       enabled: enabled ?? this.enabled,
       weekdays: weekdays ?? this.weekdays,
+      oneTimeAt: oneTimeAt,
     );
   }
 }

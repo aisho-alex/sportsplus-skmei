@@ -5,6 +5,24 @@ import '../../core/models/notification_settings.dart';
 import '../../core/protocol/push_messages.dart';
 import '../widgets/section_card.dart';
 
+const _notificationApps = <({int id, String name})>[
+  (id: PushAppId.qq, name: 'QQ'),
+  (id: PushAppId.weChat, name: 'WeChat'),
+  (id: PushAppId.twitter, name: 'X / Twitter'),
+  (id: PushAppId.facebook, name: 'Facebook / Messenger'),
+  (id: PushAppId.whatsapp, name: 'WhatsApp'),
+  (id: PushAppId.skype, name: 'Skype'),
+  (id: PushAppId.email, name: 'Почта'),
+  (id: PushAppId.tikTok, name: 'TikTok'),
+  (id: PushAppId.instagram, name: 'Instagram'),
+  (id: PushAppId.line, name: 'LINE'),
+  (id: PushAppId.kakaoTalk, name: 'KakaoTalk'),
+  (id: PushAppId.telegram, name: 'Telegram'),
+  (id: PushAppId.viber, name: 'Viber'),
+  (id: PushAppId.linkedIn, name: 'LinkedIn'),
+  (id: PushAppId.other, name: 'Остальные приложения'),
+];
+
 class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key, required this.controller});
 
@@ -116,20 +134,42 @@ class NotificationsPage extends StatelessWidget {
                       icon: Icons.chat_bubble_outline,
                       title: 'Мессенджеры',
                       subtitle: 'Уведомления из чатов',
-                      value: settings.messengers,
+                      value: _allAppsSelected(settings, 2, 15),
                       enabled: detailsEnabled,
-                      onChanged: (value) =>
-                          _apply(settings.copyWith(messengers: value)),
+                      onChanged: (value) => _setMessengers(value),
                     ),
                     const Divider(),
                     _ToggleTile(
                       icon: Icons.apps_outlined,
                       title: 'Прочие приложения',
                       subtitle: 'MAX и приложения без своей категории на часах',
-                      value: settings.otherApps,
+                      value: settings.isAppEnabled(PushAppId.other),
                       enabled: detailsEnabled,
-                      onChanged: (value) =>
-                          _apply(settings.copyWith(otherApps: value)),
+                      onChanged: (value) => _setOtherApps(value),
+                    ),
+                    const Divider(),
+                    ExpansionTile(
+                      leading: const Icon(Icons.tune_outlined),
+                      title: const Text('Выбор приложений'),
+                      subtitle: Text(
+                        'Выбрано: ${_notificationApps.where((app) => settings.isAppEnabled(app.id)).length} '
+                        'из ${_notificationApps.length}. Telegram передаётся через канал WeChat.',
+                      ),
+                      children: [
+                        for (final app in _notificationApps)
+                          SwitchListTile(
+                            value: settings.isAppEnabled(app.id),
+                            onChanged: detailsEnabled
+                                ? (value) => controller
+                                      .setNotificationAppEnabled(app.id, value)
+                                : null,
+                            title: Text(app.name),
+                            contentPadding: const EdgeInsets.only(
+                              left: 24,
+                              right: 16,
+                            ),
+                          ),
+                      ],
                     ),
                     const Divider(),
                     _ToggleTile(
@@ -187,6 +227,39 @@ class NotificationsPage extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  bool _allAppsSelected(NotificationSettings settings, int first, int last) {
+    for (var appId = first; appId <= last; appId++) {
+      if (!settings.isAppEnabled(appId)) return false;
+    }
+    return true;
+  }
+
+  Future<void> _setMessengers(bool enabled) {
+    final settings = controller.notificationSettings;
+    final selected = <int>{
+      for (var appId = 2; appId <= 16; appId++)
+        if (settings.isAppEnabled(appId)) appId,
+    };
+    for (var appId = 2; appId <= 15; appId++) {
+      enabled ? selected.add(appId) : selected.remove(appId);
+    }
+    return _apply(
+      settings.copyWith(messengers: enabled, enabledAppIds: selected),
+    );
+  }
+
+  Future<void> _setOtherApps(bool enabled) {
+    final settings = controller.notificationSettings;
+    final selected = <int>{
+      for (var appId = 2; appId <= 16; appId++)
+        if (settings.isAppEnabled(appId)) appId,
+    };
+    enabled ? selected.add(PushAppId.other) : selected.remove(PushAppId.other);
+    return _apply(
+      settings.copyWith(otherApps: enabled, enabledAppIds: selected),
     );
   }
 
@@ -331,6 +404,13 @@ class _DiagnosticsContent extends StatelessWidget {
               onPressed: controller.sendTestNotification,
             ),
             _DiagnosticButton(
+              label: 'Telegram',
+              appId: PushAppId.telegram,
+              tooltip: 'Совместимость: Telegram appId 13 → WeChat appId 3',
+              enabled: connected,
+              onPressed: controller.sendTestNotification,
+            ),
+            _DiagnosticButton(
               label: 'SMS',
               appId: PushAppId.sms,
               enabled: connected,
@@ -362,19 +442,21 @@ class _DiagnosticButton extends StatelessWidget {
   const _DiagnosticButton({
     required this.label,
     required this.appId,
+    this.tooltip,
     required this.enabled,
     required this.onPressed,
   });
 
   final String label;
   final int appId;
+  final String? tooltip;
   final bool enabled;
   final Future<bool> Function(int appId) onPressed;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: 'appId $appId',
+      message: tooltip ?? 'appId $appId',
       child: OutlinedButton(
         onPressed: enabled ? () => onPressed(appId) : null,
         child: Text(label),

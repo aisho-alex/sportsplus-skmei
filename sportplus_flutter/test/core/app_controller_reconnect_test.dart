@@ -26,6 +26,14 @@ void main() {
     expect(controller.isConnected, isFalse);
     expect(controller.lastError, isNull);
     expect(controller.lastDevice, FakeTransport.device);
+    expect(
+      controller.log.any(
+        (entry) =>
+            entry.message.contains('переподключение') &&
+            entry.detail == 'Соединение с часами разорвано',
+      ),
+      isTrue,
+    );
 
     await controller.disconnect();
     await pumpEventQueue();

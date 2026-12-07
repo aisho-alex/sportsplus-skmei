@@ -59,6 +59,7 @@ class AndroidBleTransport implements BleTransport {
       StreamController<BleEvent>.broadcast();
   final ProtocolParser _parser = ProtocolParser();
   final Map<int, WatchAlarm> _alarmSlots = <int, WatchAlarm>{};
+  final Map<int, DateTime> _oneTimeAlarms = <int, DateTime>{};
   final List<_PacketWaiter> _waiters = <_PacketWaiter>[];
 
   Future<void> _queue = Future<void>.value();
@@ -114,6 +115,8 @@ class AndroidBleTransport implements BleTransport {
       case 'connectionState':
         _connectionRevision++;
         _onConnectionState(event);
+      case 'oneTimeAlarmChanged':
+        if (_ready) unawaited(_enqueue(_readAlarms));
       case 'error':
         _emit(
           TransportError(event['message'] as String? ?? 'Ошибка Bluetooth'),
@@ -402,6 +405,24 @@ class AndroidBleTransport implements BleTransport {
           ),
           command.description,
         );
+        final oneTimeAt = alarm.oneTimeAt;
+        if (alarm.enabled && oneTimeAt != null) {
+          final disableFrame = WatchCommands.setAlarm(
+            id: slot,
+            weekMask: disabledAlarmWeekMask(alarm),
+            hour: alarm.hour,
+            minute: alarm.minute,
+          );
+          await _backend.scheduleOneTimeAlarm(
+            slot: slot,
+            triggerAt: oneTimeAt,
+            disableFrame: disableFrame,
+          );
+          _oneTimeAlarms[slot] = oneTimeAt;
+        } else {
+          await _backend.cancelOneTimeAlarm(slot);
+          _oneTimeAlarms.remove(slot);
+        }
         _alarmSlots[slot] = alarm;
         await _readAlarms();
         _emit(
@@ -434,6 +455,8 @@ class AndroidBleTransport implements BleTransport {
           ),
           command.description,
         );
+        await _backend.cancelOneTimeAlarm(slot);
+        _oneTimeAlarms.remove(slot);
         await _readAlarms();
         _emit(
           CommandCompleted(
@@ -466,7 +489,9 @@ class AndroidBleTransport implements BleTransport {
           description: 'контрольное чтение уведомлений',
         );
         final frame = (readBack! as UnknownPacket).frame;
-        if (frame[1] != masks.defaultMask) {
+        if (frame[1] != masks.defaultMask ||
+            frame[2] != masks.extendMask ||
+            frame[3] != masks.otherMask) {
           _emit(
             CommandCompleted(
               command,
@@ -605,6 +630,17 @@ class AndroidBleTransport implements BleTransport {
   }
 
   Future<void> _readAlarms() async {
+    final oneTimeAlarms = await _backend.getOneTimeAlarms();
+    _oneTimeAlarms
+      ..clear()
+      ..addEntries(
+        oneTimeAlarms.entries.map(
+          (entry) => MapEntry(
+            entry.key,
+            DateTime.fromMillisecondsSinceEpoch(entry.value),
+          ),
+        ),
+      );
     for (var index = 0; index < kAlarmSlotCount; index++) {
       final packet = await _exchange(
         WatchCommands.requestAlarm(index),
@@ -612,7 +648,17 @@ class AndroidBleTransport implements BleTransport {
         description: 'чтение будильника ${index + 1}',
       );
       final alarm = packet! as AlarmPacket;
-      _alarmSlots[alarm.id + 1] = watchAlarmFromPacket(alarm);
+      final slot = alarm.id + 1;
+      final oneTimeAt = _oneTimeAlarms[slot];
+      final matchesSchedule =
+          oneTimeAt != null &&
+          oneTimeAt.hour == alarm.hour &&
+          oneTimeAt.minute == alarm.minute &&
+          alarm.weekMask & (1 << (oneTimeAt.weekday - 1)) != 0;
+      _alarmSlots[slot] = watchAlarmFromPacket(
+        alarm,
+        oneTimeAt: matchesSchedule ? oneTimeAt : null,
+      );
     }
     _emit(
       WatchAlarmsReceived(<WatchAlarm>[

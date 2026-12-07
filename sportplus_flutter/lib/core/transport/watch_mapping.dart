@@ -33,16 +33,18 @@ int alarmWeekMask(WatchAlarm alarm) {
 /// Будильник из кадра 0x24. [AlarmPacket.id] — 0-based индекс слота
 /// (при записи в кадр идёт `id - 1`), поэтому стабильный id приложения —
 /// `watch-<slot+1>`.
-WatchAlarm watchAlarmFromPacket(AlarmPacket packet) => WatchAlarm(
-  id: '$kWatchAlarmIdPrefix${packet.id + 1}',
-  hour: packet.hour,
-  minute: packet.minute,
-  enabled: packet.weekMask & 0x80 != 0,
-  weekdays: {
-    for (var day = 1; day <= 7; day++)
-      if (packet.weekMask & (1 << (day - 1)) != 0) day,
-  },
-);
+WatchAlarm watchAlarmFromPacket(AlarmPacket packet, {DateTime? oneTimeAt}) =>
+    WatchAlarm(
+      id: '$kWatchAlarmIdPrefix${packet.id + 1}',
+      hour: packet.hour,
+      minute: packet.minute,
+      enabled: packet.weekMask & 0x80 != 0,
+      weekdays: {
+        for (var day = 1; day <= 7; day++)
+          if (packet.weekMask & (1 << (day - 1)) != 0) day,
+      },
+      oneTimeAt: oneTimeAt,
+    );
 
 /// Ищет 1-based слот часов для id будильника из UI.
 ///
@@ -100,13 +102,26 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
     return (defaultMask: 0, extendMask: 0, otherMask: 0);
   }
   var defaultMask = 0;
+  var extendMask = 0;
   if (settings.incomingCalls) defaultMask |= 0x01;
   if (settings.sms) defaultMask |= 0x02;
-  if (settings.messengers) defaultMask |= 0xFC;
+  for (var appId = 2; appId <= 15; appId++) {
+    if (!settings.isAppEnabled(appId)) continue;
+    // Прошивка Skmei 1301 не сигналит на appId 13: Telegram использует
+    // подтверждённый канал WeChat, включая соответствующий бит в маске.
+    final deliveryAppId = appId == PushAppId.telegram
+        ? PushAppId.weChat
+        : appId;
+    if (deliveryAppId < 8) {
+      defaultMask |= 1 << deliveryAppId;
+    } else {
+      extendMask |= 1 << (deliveryAppId - 8);
+    }
+  }
   return (
     defaultMask: defaultMask,
-    extendMask: settings.messengers ? 0xFF : 0,
-    otherMask: settings.otherApps ? 0x02 : 0,
+    extendMask: extendMask,
+    otherMask: settings.isAppEnabled(16) ? 0x02 : 0,
   );
 }
 

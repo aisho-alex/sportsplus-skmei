@@ -60,6 +60,20 @@ void main() {
     });
   });
 
+  test('выбор приложений сохраняется, включая явно пустой набор', () async {
+    await store.save(settings.copyWith(enabledAppIds: {13, 6}));
+
+    final loaded = await store.load();
+    expect(loaded!.enabledAppIds, {6, 13});
+    expect(loaded.isAppEnabled(13), isTrue);
+    expect(loaded.isAppEnabled(3), isFalse);
+
+    await store.save(settings.copyWith(enabledAppIds: <int>{}));
+    final empty = await store.load();
+    expect(empty!.enabledAppIds, isNotNull);
+    expect(empty.enabledAppIds, isEmpty);
+  });
+
   test('частичная запись дополняется стартовыми значениями', () async {
     await preferences.setString(
       SharedPreferencesNotificationSettingsStore.storageKey,

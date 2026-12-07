@@ -152,7 +152,7 @@ class WatchConnectionRuntime private constructor(context: Context) {
                 val write = service?.getCharacteristic(UUID.fromString(WatchProtocol.WRITE_UUID))
                 val notify = service?.getCharacteristic(UUID.fromString(WatchProtocol.NOTIFY_UUID))
                 if (write == null || notify == null) {
-                    fatalLocked("Устройство не содержит Sports+ FFF0/FFF6/FFF7")
+                    recoverLocked("Сервисы Sports+ временно недоступны; повтор подключения")
                     return@post
                 }
                 writeCharacteristic = write
@@ -323,6 +323,25 @@ class WatchConnectionRuntime private constructor(context: Context) {
         }
     }
 
+    fun disableOneTimeAlarm(slot: Int) {
+        handler.post {
+            val alarm = store.oneTimeAlarms()[slot] ?: return@post
+            if (alarm.triggerAtMillis + ONE_TIME_DISABLE_DELAY_MS > System.currentTimeMillis()) {
+                OneTimeAlarmScheduler.schedule(appContext, alarm)
+                return@post
+            }
+            if (currentState != "connected" || gatt == null) return@post
+            enqueueWriteLocked(alarm.disableFrame, session) { success, error ->
+                if (!success) {
+                    Log.w(TAG, "one-time alarm disable failed slot=$slot error=$error")
+                    return@enqueueWriteLocked
+                }
+                OneTimeAlarmScheduler.cancel(appContext, slot)
+                WatchEvents.post(mapOf("type" to "oneTimeAlarmChanged", "slot" to slot))
+            }
+        }
+    }
+
     fun sendNotification(
         appId: Int,
         title: String,
@@ -458,14 +477,6 @@ class WatchConnectionRuntime private constructor(context: Context) {
         }, RECONNECT_DELAY_MS)
     }
 
-    private fun fatalLocked(message: String) {
-        store.disable()
-        closeGattLocked(message)
-        updateStateLocked("disconnected", message)
-        postError(message)
-        WatchEvents.runOnMain { service?.stopFromRuntime() }
-    }
-
     private fun closeGattLocked(reason: String) {
         initialConnectTimeout?.let { handler.removeCallbacks(it) }
         initialConnectTimeout = null
@@ -541,6 +552,7 @@ class WatchConnectionRuntime private constructor(context: Context) {
         this.echoCompatibility = echoCompatibility
         store.savePushMode(messagePush, echoCompatibility)
         updateStateLocked("connected")
+        store.oneTimeAlarms().keys.forEach(::disableOneTimeAlarm)
     }
 
     private fun consumeRxLocked(value: ByteArray) {
@@ -672,6 +684,7 @@ class WatchConnectionRuntime private constructor(context: Context) {
         private const val RECONNECT_DELAY_MS = 1_000L
         private const val PUSH_FRAME_INTERVAL_MS = 50L
         private const val MAX_HANDSHAKE_ATTEMPTS = 3
+        private const val ONE_TIME_DISABLE_DELAY_MS = 2 * 60 * 1000L
         private const val TAG = "WatchBle"
 
         @Volatile

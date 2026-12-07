@@ -181,7 +181,7 @@ void main() {
       );
     });
 
-    test('мессенджеры поднимают биты 2..7 и extend, но не «прочие»', () {
+    test('мессенджеры поднимают биты 2..7 и extend, кроме Telegram', () {
       final masks = notificationMasks(
         const NotificationSettings(
           enabled: true,
@@ -194,8 +194,25 @@ void main() {
       );
       expect(
         (masks.defaultMask, masks.extendMask, masks.otherMask),
-        (0xFC, 0xFF, 0),
+        (0xFC, 0xDF, 0),
       );
+    });
+
+    test('Telegram использует бит WeChat (appId 3, default bit 3)', () {
+      final masks = notificationMasks(
+        const NotificationSettings(
+          enabled: true,
+          incomingCalls: false,
+          sms: false,
+          messengers: true,
+          otherApps: true,
+          vibration: true,
+          enabledAppIds: {13},
+        ),
+      );
+      expect(masks.defaultMask, 0x08);
+      expect(masks.extendMask, 0);
+      expect(masks.otherMask, 0);
     });
 
     test('прочие (otherApps) поднимают только otherMask', () {

@@ -48,6 +48,31 @@ void main() {
     });
   });
 
+  test('однократный будильник передаёт дату и кадр отключения', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(methodChannel, (call) async {
+      calls.add(call);
+      if (call.method == 'getOneTimeAlarms') return <int, int>{1: 1000};
+      return null;
+    });
+    final backend = AndroidWatchConnectionBackend();
+
+    await backend.scheduleOneTimeAlarm(
+      slot: 2,
+      triggerAt: DateTime.fromMillisecondsSinceEpoch(123456),
+      disableFrame: List<int>.filled(16, 0),
+    );
+    expect(await backend.getOneTimeAlarms(), {1: 1000});
+    await backend.cancelOneTimeAlarm(2);
+
+    expect(calls[0].method, 'scheduleOneTimeAlarm');
+    expect(calls[0].arguments['slot'], 2);
+    expect(calls[0].arguments['triggerAtMillis'], 123456);
+    expect(calls[0].arguments['disableFrame'], isA<Uint8List>());
+    expect(calls[1].method, 'getOneTimeAlarms');
+    expect(calls[2].arguments, {'slot': 2});
+  });
+
   test('кадр передаётся как bytes, push — как структура', () async {
     final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(methodChannel, (call) async {

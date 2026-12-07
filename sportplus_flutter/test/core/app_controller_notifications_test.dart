@@ -140,6 +140,26 @@ void main() {
     expect(synced.otherApps, isTrue);
   });
 
+  test('Telegram включается отдельно и синхронизируется с Android', () async {
+    await connect();
+
+    expect(
+      await controller.setNotificationAppEnabled(PushAppId.telegram, true),
+      isTrue,
+    );
+
+    final settings = controller.notificationSettings;
+    expect(settings.enabledAppIds, {PushAppId.telegram});
+    expect(settings.isAppEnabled(PushAppId.telegram), isTrue);
+    expect(settings.isAppEnabled(PushAppId.whatsapp), isFalse);
+    await pumpEventQueue();
+    expect(bridge.syncedSettings.last.enabledAppIds, {PushAppId.telegram});
+    final command = transport.sentCommands
+        .whereType<SetNotificationSettingsCommand>()
+        .single;
+    expect(command.settings.enabledAppIds, {PushAppId.telegram});
+  });
+
   test('начальные настройки: звонки и SMS выключены', () {
     final initial = controller.notificationSettings;
     expect(initial.incomingCalls, isFalse);

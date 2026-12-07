@@ -46,6 +46,7 @@ class MainActivity : FlutterActivity() {
                             sms = call.argument<Boolean>("sms") ?: false,
                             messengers = call.argument<Boolean>("messengers") ?: false,
                             otherApps = call.argument<Boolean>("otherApps") ?: false,
+                            enabledAppIds = call.argument<List<Int>>("enabledAppIds")?.toSet(),
                         ),
                     )
                     result.success(null)
@@ -118,6 +119,34 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
+                "getOneTimeAlarms" -> result.success(
+                    watchRuntime.store.oneTimeAlarms().mapValues { it.value.triggerAtMillis },
+                )
+                "scheduleOneTimeAlarm" -> {
+                    val slot = call.argument<Int>("slot")
+                    val triggerAt = call.argument<Number>("triggerAtMillis")?.toLong()
+                    val disableFrame = call.argument<ByteArray>("disableFrame")
+                    if (slot == null || slot !in 1..3 || triggerAt == null ||
+                        disableFrame == null || !WatchProtocol.isValid(disableFrame)
+                    ) {
+                        result.error("invalid_alarm", "Некорректный однократный будильник", null)
+                    } else {
+                        OneTimeAlarmScheduler.schedule(
+                            this,
+                            NativeOneTimeAlarm(slot, triggerAt, disableFrame),
+                        )
+                        result.success(null)
+                    }
+                }
+                "cancelOneTimeAlarm" -> {
+                    val slot = call.argument<Int>("slot")
+                    if (slot == null || slot !in 1..3) {
+                        result.error("invalid_alarm", "Некорректный слот будильника", null)
+                    } else {
+                        OneTimeAlarmScheduler.cancel(this, slot)
+                        result.success(null)
+                    }
+                }
                 "isIgnoringBatteryOptimizations" ->
                     result.success(isIgnoringBatteryOptimizations())
                 "requestIgnoreBatteryOptimizations" -> {
@@ -153,7 +182,7 @@ class MainActivity : FlutterActivity() {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                 events ?: return
                 watchEventSink = events
-                WatchEvents.attach(events)
+                WatchEvents.attach(events, watchRuntime.state())
             }
 
             override fun onCancel(arguments: Any?) {

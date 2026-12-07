@@ -27,11 +27,18 @@ Current version: **1.1.4+6**.
   them; metrics are requested after connection and every 5 minutes;
 - 15 days of steps and calories history with 7/15-day charts and exact daily
   values;
-- adding, editing, enabling and disabling alarms in the three watch slots;
-- notification settings and forwarding of calls, SMS and system notifications;
+- adding, editing, enabling and disabling alarms in the three watch slots,
+  including one-time alarms on a selected date with automatic cleanup;
+- per-category and per-app notification settings, including Telegram (using the
+  working WeChat channel on Skmei 1301), and forwarding of calls, SMS and system
+  notifications;
 - diagnostic notification frames and a BLE exchange log;
 - foreground service keeping the connection alive after the Activity is
   minimized.
+
+For a one-time alarm, the watch receives the weekday of the selected date and
+Android schedules slot cleanup with `AlarmManager`. The schedule survives phone
+reboots; if the watch is unavailable, cleanup runs at the next connection.
 
 The last loaded history, notification settings, last watch and up to 300 log
 entries are stored locally via `SharedPreferences`. A burst of log events is

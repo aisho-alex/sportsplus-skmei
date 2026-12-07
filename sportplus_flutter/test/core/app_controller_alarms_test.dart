@@ -16,14 +16,13 @@ void main() {
     int minute = 30,
     bool enabled = true,
     Set<int> weekdays = const {1, 2, 3, 4, 5},
-  }) =>
-      WatchAlarm(
-        id: id,
-        hour: hour,
-        minute: minute,
-        enabled: enabled,
-        weekdays: weekdays,
-      );
+  }) => WatchAlarm(
+    id: id,
+    hour: hour,
+    minute: minute,
+    enabled: enabled,
+    weekdays: weekdays,
+  );
 
   setUp(() async {
     transport = FakeTransport();
@@ -75,6 +74,45 @@ void main() {
       await controller.saveAlarm(alarm(id: 'watch-1', hour: 9));
       await controller.saveAlarm(alarm(id: 'watch-2', hour: 6, minute: 45));
       expect(controller.alarms.map((a) => a.id), ['watch-2', 'watch-1']);
+    });
+  });
+
+  group('однократный будильник', () {
+    test('сохраняет дату и отправляет только выбранный день недели', () async {
+      final triggerAt = DateTime(2026, 12, 7, 6, 45);
+      final oneTime = WatchAlarm(
+        id: 'alarm-once',
+        hour: 6,
+        minute: 45,
+        enabled: true,
+        weekdays: {triggerAt.weekday},
+        oneTimeAt: triggerAt,
+      );
+
+      expect(await controller.saveAlarm(oneTime), isTrue);
+      expect(controller.alarms.single.oneTimeAt, triggerAt);
+      expect(controller.alarms.single.isOneTime, isTrue);
+      expect(controller.alarms.single.weekdays, {1});
+      expect(
+        (transport.sentCommands.single as SetAlarmCommand).alarm.oneTimeAt,
+        triggerAt,
+      );
+    });
+
+    test('прошедшую дату нельзя включить повторно', () async {
+      final past = WatchAlarm(
+        id: 'alarm-once',
+        hour: 6,
+        minute: 45,
+        enabled: true,
+        weekdays: const {1},
+        oneTimeAt: DateTime(2026, 11, 30, 6, 45),
+      );
+
+      expect(await controller.saveAlarm(past), isFalse);
+      expect(controller.alarms, isEmpty);
+      expect(transport.sentCommands, isEmpty);
+      expect(controller.lastError, contains('в будущем'));
     });
   });
 

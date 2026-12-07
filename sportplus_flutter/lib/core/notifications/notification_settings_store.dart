@@ -32,7 +32,7 @@ class SharedPreferencesNotificationSettingsStore
 
   /// Версия схемы. Поля, добавленные в будущих версиях, получат значения
   /// по умолчанию при чтении старой записи.
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
 
   SharedPreferencesAsync? _preferences;
 
@@ -72,12 +72,22 @@ class SharedPreferencesNotificationSettingsStore
     final messengers = read('messengers');
     final otherApps = read('otherApps');
     final vibration = read('vibration');
+    final rawAppIds = json['enabledAppIds'];
+    if (rawAppIds != null &&
+        (rawAppIds is! List<dynamic> ||
+            rawAppIds.any((id) => id is! int || id < 2 || id > 16))) {
+      throw const FormatException('Некорректный список приложений');
+    }
+    final enabledAppIds = rawAppIds == null
+        ? null
+        : (rawAppIds as List<dynamic>).cast<int>().toSet();
     if (enabled == null &&
         incomingCalls == null &&
         sms == null &&
         messengers == null &&
         otherApps == null &&
-        vibration == null) {
+        vibration == null &&
+        rawAppIds == null) {
       throw const FormatException(
         'В настройках уведомлений нет известных полей',
       );
@@ -96,6 +106,7 @@ class SharedPreferencesNotificationSettingsStore
       // вместе с мессенджерами, поэтому fallback — сохранённое messengers.
       otherApps: otherApps ?? messengers ?? defaults.otherApps,
       vibration: vibration ?? defaults.vibration,
+      enabledAppIds: enabledAppIds,
     );
   }
 
@@ -111,6 +122,8 @@ class SharedPreferencesNotificationSettingsStore
         'messengers': settings.messengers,
         'otherApps': settings.otherApps,
         'vibration': settings.vibration,
+        if (settings.enabledAppIds != null)
+          'enabledAppIds': settings.enabledAppIds!.toList()..sort(),
       }),
     );
   }

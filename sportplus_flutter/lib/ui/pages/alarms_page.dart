@@ -208,7 +208,9 @@ class _AlarmRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    formatWeekdays(alarm.weekdays),
+                    alarm.isOneTime
+                        ? 'Один раз: ${_formatOneTimeDate(alarm.oneTimeAt!)}'
+                        : formatWeekdays(alarm.weekdays),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: alarm.enabled
                           ? scheme.onSurface
@@ -243,6 +245,9 @@ class _AlarmRow extends StatelessWidget {
     );
   }
 }
+
+String _formatOneTimeDate(DateTime value) =>
+    '${twoDigits(value.day)}.${twoDigits(value.month)}.${value.year}';
 
 class _HintBanner extends StatelessWidget {
   const _HintBanner({required this.icon, required this.text});

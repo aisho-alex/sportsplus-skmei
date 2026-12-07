@@ -7,6 +7,7 @@ class NotificationSettings {
     required this.messengers,
     required this.otherApps,
     required this.vibration,
+    this.enabledAppIds,
   });
 
   /// Стартовое состояние: звонки и SMS выключены, пока пользователь не
@@ -18,7 +19,8 @@ class NotificationSettings {
       sms = false,
       messengers = false,
       otherApps = false,
-      vibration = true;
+      vibration = true,
+      enabledAppIds = null;
 
   final bool enabled;
   final bool incomingCalls;
@@ -31,6 +33,16 @@ class NotificationSettings {
   final bool otherApps;
   final bool vibration;
 
+  /// Выбранные приложения (appId 2..16). `null` — старые настройки категориями;
+  /// пустой набор — пользователь явно запретил уведомления всех приложений.
+  final Set<int>? enabledAppIds;
+
+  bool isAppEnabled(int appId) {
+    final selected = enabledAppIds;
+    if (selected != null) return selected.contains(appId);
+    return appId == 16 ? otherApps : messengers;
+  }
+
   NotificationSettings copyWith({
     bool? enabled,
     bool? incomingCalls,
@@ -38,6 +50,7 @@ class NotificationSettings {
     bool? messengers,
     bool? otherApps,
     bool? vibration,
+    Set<int>? enabledAppIds,
   }) {
     return NotificationSettings(
       enabled: enabled ?? this.enabled,
@@ -46,6 +59,7 @@ class NotificationSettings {
       messengers: messengers ?? this.messengers,
       otherApps: otherApps ?? this.otherApps,
       vibration: vibration ?? this.vibration,
+      enabledAppIds: enabledAppIds ?? this.enabledAppIds,
     );
   }
 
@@ -57,7 +71,16 @@ class NotificationSettings {
         other.sms == sms &&
         other.messengers == messengers &&
         other.otherApps == otherApps &&
-        other.vibration == vibration;
+        other.vibration == vibration &&
+        _sameAppIds(other.enabledAppIds, enabledAppIds);
+  }
+
+  static bool _sameAppIds(Set<int>? left, Set<int>? right) {
+    if (identical(left, right)) return true;
+    if (left == null || right == null || left.length != right.length) {
+      return false;
+    }
+    return left.containsAll(right);
   }
 
   @override
@@ -68,5 +91,6 @@ class NotificationSettings {
     messengers,
     otherApps,
     vibration,
+    enabledAppIds == null ? null : Object.hashAllUnordered(enabledAppIds!),
   );
 }

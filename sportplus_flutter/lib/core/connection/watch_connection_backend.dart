@@ -15,6 +15,13 @@ abstract interface class WatchConnectionBackend {
   Future<void> disconnect();
   Future<void> writeFrame(List<int> frame);
   Future<void> sendNotification(PushNotification notification);
+  Future<Map<int, int>> getOneTimeAlarms();
+  Future<void> scheduleOneTimeAlarm({
+    required int slot,
+    required DateTime triggerAt,
+    required List<int> disableFrame,
+  });
+  Future<void> cancelOneTimeAlarm(int slot);
   Future<void> dispose();
 }
 
@@ -77,6 +84,36 @@ class AndroidWatchConnectionBackend implements WatchConnectionBackend {
         'title': notification.title,
         'body': notification.body,
       });
+
+  @override
+  Future<Map<int, int>> getOneTimeAlarms() async {
+    final result = await _method.invokeMethod<Map<Object?, Object?>>(
+      'getOneTimeAlarms',
+    );
+    if (result == null) return const <int, int>{};
+    return <int, int>{
+      for (final entry in result.entries)
+        if (entry.key is int && entry.value is int)
+          entry.key! as int: entry.value! as int,
+    };
+  }
+
+  @override
+  Future<void> scheduleOneTimeAlarm({
+    required int slot,
+    required DateTime triggerAt,
+    required List<int> disableFrame,
+  }) => _method.invokeMethod<void>('scheduleOneTimeAlarm', <String, Object?>{
+    'slot': slot,
+    'triggerAtMillis': triggerAt.millisecondsSinceEpoch,
+    'disableFrame': Uint8List.fromList(disableFrame),
+  });
+
+  @override
+  Future<void> cancelOneTimeAlarm(int slot) => _method.invokeMethod<void>(
+    'cancelOneTimeAlarm',
+    <String, Object?>{'slot': slot},
+  );
 
   @override
   Future<void> dispose() async {}

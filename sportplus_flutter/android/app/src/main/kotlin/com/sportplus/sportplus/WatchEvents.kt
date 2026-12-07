@@ -7,15 +7,11 @@ import io.flutter.plugin.common.EventChannel
 object WatchEvents {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
-    private var connectionSnapshot: Map<String, Any?> = mapOf(
-        "type" to "connectionState",
-        "state" to "disconnected",
-    )
 
-    fun attach(newSink: EventChannel.EventSink) {
+    fun attach(newSink: EventChannel.EventSink, connectionState: Map<String, Any?>) {
         mainHandler.post {
             sink = newSink
-            newSink.success(connectionSnapshot)
+            newSink.success(connectionState)
         }
     }
 
@@ -26,7 +22,6 @@ object WatchEvents {
     }
 
     fun updateConnection(event: Map<String, Any?>) {
-        connectionSnapshot = event
         post(event)
     }
 
