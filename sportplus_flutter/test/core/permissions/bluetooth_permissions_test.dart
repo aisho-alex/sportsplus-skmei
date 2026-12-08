@@ -12,11 +12,12 @@ class _FakeGateway implements BluetoothPermissionsGateway {
     this.isAndroid = true,
     bool legacy = false,
     Map<Permission, PermissionStatus> statuses = const {},
-  })  : statuses = {
-          Permission.bluetooth:
-              legacy ? PermissionStatus.granted : PermissionStatus.denied,
-          ...statuses,
-        };
+  }) : statuses = {
+         Permission.bluetooth: legacy
+             ? PermissionStatus.granted
+             : PermissionStatus.denied,
+         ...statuses,
+       };
 
   @override
   final bool isAndroid;
@@ -30,7 +31,8 @@ class _FakeGateway implements BluetoothPermissionsGateway {
 
   @override
   Future<Map<Permission, PermissionStatus>> request(
-      List<Permission> permissions) async {
+    List<Permission> permissions,
+  ) async {
     requested.add(List.of(permissions));
     return {
       for (final permission in permissions)
@@ -60,41 +62,53 @@ void main() {
   });
 
   group('BluetoothPermissions на Android API 31+', () {
-    test('ensureScanPermissions запрашивает только BLUETOOTH_SCAN', () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothScan: PermissionStatus.granted,
-      });
+    test(
+      'ensureScanPermissions запрашивает BLUETOOTH_SCAN и CONNECT',
+      () async {
+        final gateway = _FakeGateway(
+          statuses: {
+            Permission.bluetoothScan: PermissionStatus.granted,
+            Permission.bluetoothConnect: PermissionStatus.granted,
+          },
+        );
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureScanPermissions();
+        final result = await BluetoothPermissions(
+          gateway: gateway,
+        ).ensureScanPermissions();
 
-      expect(result.isGranted, isTrue);
-      expect(result.deniedPermissions, isEmpty);
-      expect(gateway.requested, [
-        [Permission.bluetoothScan],
-      ]);
-    });
+        expect(result.isGranted, isTrue);
+        expect(result.deniedPermissions, isEmpty);
+        expect(gateway.requested, [
+          [Permission.bluetoothScan, Permission.bluetoothConnect],
+        ]);
+      },
+    );
 
-    test('ensureConnectPermissions запрашивает только BLUETOOTH_CONNECT',
-        () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothConnect: PermissionStatus.granted,
-      });
+    test(
+      'ensureConnectPermissions запрашивает только BLUETOOTH_CONNECT',
+      () async {
+        final gateway = _FakeGateway(
+          statuses: {Permission.bluetoothConnect: PermissionStatus.granted},
+        );
 
-      final result = await BluetoothPermissions(gateway: gateway)
-          .ensureConnectPermissions();
+        final result = await BluetoothPermissions(
+          gateway: gateway,
+        ).ensureConnectPermissions();
 
-      expect(result.isGranted, isTrue);
-      expect(gateway.requested, [
-        [Permission.bluetoothConnect],
-      ]);
-    });
+        expect(result.isGranted, isTrue);
+        expect(gateway.requested, [
+          [Permission.bluetoothConnect],
+        ]);
+      },
+    );
 
     test('геолокация на новых Android не запрашивается', () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothScan: PermissionStatus.denied,
-        Permission.bluetoothConnect: PermissionStatus.permanentlyDenied,
-      });
+      final gateway = _FakeGateway(
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.denied,
+          Permission.bluetoothConnect: PermissionStatus.permanentlyDenied,
+        },
+      );
       final permissions = BluetoothPermissions(gateway: gateway);
 
       await permissions.ensureScanPermissions();
@@ -107,12 +121,16 @@ void main() {
     });
 
     test('отказ даёт denied с перечнем разрешений', () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothScan: PermissionStatus.denied,
-      });
+      final gateway = _FakeGateway(
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.denied,
+          Permission.bluetoothConnect: PermissionStatus.granted,
+        },
+      );
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureScanPermissions();
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureScanPermissions();
 
       expect(result.state, BluetoothPermissionState.denied);
       expect(result.isGranted, isFalse);
@@ -120,10 +138,28 @@ void main() {
       expect(result.deniedPermissions, [Permission.bluetoothScan]);
     });
 
+    test('SCAN без CONNECT не считается достаточным для поиска', () async {
+      final gateway = _FakeGateway(
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.granted,
+          Permission.bluetoothConnect: PermissionStatus.denied,
+        },
+      );
+
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureScanPermissions();
+
+      expect(result.state, BluetoothPermissionState.denied);
+      expect(result.deniedPermissions, [Permission.bluetoothConnect]);
+    });
+
     test('permanentlyDenied помечается и ведёт в настройки', () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothConnect: PermissionStatus.permanentlyDenied,
-      });
+      final gateway = _FakeGateway(
+        statuses: {
+          Permission.bluetoothConnect: PermissionStatus.permanentlyDenied,
+        },
+      );
       final permissions = BluetoothPermissions(gateway: gateway);
 
       final result = await permissions.ensureConnectPermissions();
@@ -136,12 +172,16 @@ void main() {
     });
 
     test('restricted трактуется как permanentlyDenied', () async {
-      final gateway = _FakeGateway(statuses: {
-        Permission.bluetoothScan: PermissionStatus.restricted,
-      });
+      final gateway = _FakeGateway(
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.restricted,
+          Permission.bluetoothConnect: PermissionStatus.granted,
+        },
+      );
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureScanPermissions();
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureScanPermissions();
 
       expect(result.state, BluetoothPermissionState.permanentlyDenied);
     });
@@ -149,11 +189,15 @@ void main() {
     test('отсутствующий в ответе статус трактуется как denied', () async {
       final gateway = _FakeGateway(); // request ничего не выдаёт
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureScanPermissions();
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureScanPermissions();
 
       expect(result.state, BluetoothPermissionState.denied);
-      expect(result.deniedPermissions, [Permission.bluetoothScan]);
+      expect(result.deniedPermissions, [
+        Permission.bluetoothScan,
+        Permission.bluetoothConnect,
+      ]);
     });
   });
 
@@ -179,8 +223,9 @@ void main() {
         statuses: {Permission.location: PermissionStatus.denied},
       );
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureScanPermissions();
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureScanPermissions();
 
       expect(result.state, BluetoothPermissionState.denied);
       expect(result.deniedPermissions, [Permission.location]);
@@ -192,8 +237,9 @@ void main() {
         statuses: {Permission.location: PermissionStatus.permanentlyDenied},
       );
 
-      final result =
-          await BluetoothPermissions(gateway: gateway).ensureConnectPermissions();
+      final result = await BluetoothPermissions(
+        gateway: gateway,
+      ).ensureConnectPermissions();
 
       expect(result.requiresSettings, isTrue);
     });
@@ -201,8 +247,9 @@ void main() {
 
   group('BluetoothPermissionsResult.throwIfNotGranted', () {
     test('granted не бросает', () {
-      const result =
-          BluetoothPermissionsResult(BluetoothPermissionState.granted);
+      const result = BluetoothPermissionsResult(
+        BluetoothPermissionState.granted,
+      );
       expect(result.throwIfNotGranted, returnsNormally);
     });
 
@@ -214,9 +261,11 @@ void main() {
 
       expect(
         result.throwIfNotGranted,
-        throwsA(isA<BluetoothPermissionsException>()
-            .having((e) => e.requiresSettings, 'requiresSettings', isFalse)
-            .having((e) => e.result, 'result', same(result))),
+        throwsA(
+          isA<BluetoothPermissionsException>()
+              .having((e) => e.requiresSettings, 'requiresSettings', isFalse)
+              .having((e) => e.result, 'result', same(result)),
+        ),
       );
     });
 
@@ -228,8 +277,13 @@ void main() {
 
       expect(
         result.throwIfNotGranted,
-        throwsA(isA<BluetoothPermissionsException>()
-            .having((e) => e.requiresSettings, 'requiresSettings', isTrue)),
+        throwsA(
+          isA<BluetoothPermissionsException>().having(
+            (e) => e.requiresSettings,
+            'requiresSettings',
+            isTrue,
+          ),
+        ),
       );
     });
   });
@@ -257,12 +311,18 @@ void main() {
       });
 
       final gateway = PermissionHandlerGateway(isAndroid: true);
-      expect(await gateway.check(Permission.bluetoothScan),
-          PermissionStatus.granted);
-      expect(await gateway.check(Permission.bluetoothConnect),
-          PermissionStatus.denied);
-      expect(await gateway.check(Permission.bluetooth),
-          PermissionStatus.permanentlyDenied);
+      expect(
+        await gateway.check(Permission.bluetoothScan),
+        PermissionStatus.granted,
+      );
+      expect(
+        await gateway.check(Permission.bluetoothConnect),
+        PermissionStatus.denied,
+      );
+      expect(
+        await gateway.check(Permission.bluetooth),
+        PermissionStatus.permanentlyDenied,
+      );
     });
 
     test('request отправляет коды разрешений и декодирует ответ', () async {
@@ -273,8 +333,7 @@ void main() {
       });
 
       final gateway = PermissionHandlerGateway(isAndroid: true);
-      final statuses =
-          await gateway.request(const [Permission.bluetoothScan]);
+      final statuses = await gateway.request(const [Permission.bluetoothScan]);
 
       expect(calls.single.method, 'requestPermissions');
       expect(calls.single.arguments, [Permission.bluetoothScan.value]);

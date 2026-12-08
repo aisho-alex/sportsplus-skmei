@@ -8,7 +8,7 @@ with the **Sports+** protocol. Verified on **Skmei 1301**, which shows up as
 Sports+ / Wearfit apps: no cloud, no account, no ads — the watch connects to
 your phone directly over Bluetooth LE.
 
-Current version: **1.1.5+7**.
+Current version: **1.1.6+8**.
 
 ## Supported watches
 

@@ -13,15 +13,15 @@
 /// только на API ≤ 30. На API 31+ `Permission.location` не запрашивается:
 /// её нет в манифесте новых Android, а диалог она бы не показала.
 ///
-/// Модуль ничего не отправляет на часы и не интегрирован в контроллер —
-/// это отдельный шаг.
+/// Контроллер вызывает модуль перед поиском и подключением к часам.
 library;
 
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:permission_handler/permission_handler.dart' as ph
+import 'package:permission_handler/permission_handler.dart'
+    as ph
     show openAppSettings;
 
 export 'package:permission_handler/permission_handler.dart'
@@ -96,7 +96,8 @@ abstract interface class BluetoothPermissionsGateway {
   /// Запрашивает [permissions] одним системным диалогом и возвращает
   /// статус каждого разрешения.
   Future<Map<Permission, PermissionStatus>> request(
-      List<Permission> permissions);
+    List<Permission> permissions,
+  );
 
   /// Открывает системные настройки приложения; `true`, если экран открыт.
   Future<bool> openAppSettings();
@@ -105,7 +106,7 @@ abstract interface class BluetoothPermissionsGateway {
 /// Реализация поверх плагина permission_handler.
 class PermissionHandlerGateway implements BluetoothPermissionsGateway {
   PermissionHandlerGateway({bool? isAndroid})
-      : _isAndroid = isAndroid ?? (!kIsWeb && Platform.isAndroid);
+    : _isAndroid = isAndroid ?? (!kIsWeb && Platform.isAndroid);
 
   final bool _isAndroid;
 
@@ -117,8 +118,8 @@ class PermissionHandlerGateway implements BluetoothPermissionsGateway {
 
   @override
   Future<Map<Permission, PermissionStatus>> request(
-          List<Permission> permissions) =>
-      permissions.request();
+    List<Permission> permissions,
+  ) => permissions.request();
 
   @override
   Future<bool> openAppSettings() => ph.openAppSettings();
@@ -127,14 +128,15 @@ class PermissionHandlerGateway implements BluetoothPermissionsGateway {
 /// Проверка и запрос runtime-разрешений Bluetooth перед scan/connect.
 class BluetoothPermissions {
   BluetoothPermissions({BluetoothPermissionsGateway? gateway})
-      : _gateway = gateway ?? PermissionHandlerGateway();
+    : _gateway = gateway ?? PermissionHandlerGateway();
 
   final BluetoothPermissionsGateway _gateway;
 
-  /// Разрешения для BLE-сканирования: `BLUETOOTH_SCAN` на API 31+,
-  /// `ACCESS_FINE_LOCATION` на API 23–30.
+  /// Разрешения для BLE-сканирования: `BLUETOOTH_SCAN` и `BLUETOOTH_CONNECT`
+  /// на API 31+, `ACCESS_FINE_LOCATION` на API 23–30. CONNECT нужен даже при
+  /// поиске: Android требует его для чтения имени и MAC-адреса устройства.
   Future<BluetoothPermissionsResult> ensureScanPermissions() =>
-      _ensure(const [Permission.bluetoothScan]);
+      _ensure(const [Permission.bluetoothScan, Permission.bluetoothConnect]);
 
   /// Разрешения для подключения к найденным часам: `BLUETOOTH_CONNECT`
   /// на API 31+, `ACCESS_FINE_LOCATION` на API 23–30.
@@ -146,7 +148,8 @@ class BluetoothPermissions {
   Future<bool> openAppSettings() => _gateway.openAppSettings();
 
   Future<BluetoothPermissionsResult> _ensure(
-      List<Permission> modernPermissions) async {
+    List<Permission> modernPermissions,
+  ) async {
     // Runtime-разрешения Bluetooth существуют только на Android.
     if (!_gateway.isAndroid) {
       return const BluetoothPermissionsResult(BluetoothPermissionState.granted);

@@ -71,18 +71,23 @@ class WatchConnectionRuntime private constructor(context: Context) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             handler.post {
                 if (!isScanning) return@post
-                val name = result.scanRecord?.deviceName ?: result.device.name ?: return@post
-                if (name.isBlank()) return@post
-                WatchEvents.post(
-                    mapOf(
-                        "type" to "deviceFound",
-                        "device" to mapOf(
-                            "id" to result.device.address,
-                            "name" to name,
-                            "rssi" to result.rssi,
+                try {
+                    val name = result.scanRecord?.deviceName ?: result.device.name ?: return@post
+                    if (name.isBlank()) return@post
+                    WatchEvents.post(
+                        mapOf(
+                            "type" to "deviceFound",
+                            "device" to mapOf(
+                                "id" to result.device.address,
+                                "name" to name,
+                                "rssi" to result.rssi,
+                            ),
                         ),
-                    ),
-                )
+                    )
+                } catch (error: SecurityException) {
+                    stopScanLocked()
+                    postError("Нет разрешения Bluetooth на чтение устройства: ${error.message}")
+                }
             }
         }
 
@@ -387,12 +392,12 @@ class WatchConnectionRuntime private constructor(context: Context) {
     fun startScan() {
         handler.post {
             stopScanLocked()
-            val currentAdapter = adapter
-            if (currentAdapter == null || !currentAdapter.isEnabled) {
-                postError("Bluetooth выключен")
-                return@post
-            }
             try {
+                val currentAdapter = adapter
+                if (currentAdapter == null || !currentAdapter.isEnabled) {
+                    postError("Bluetooth выключен")
+                    return@post
+                }
                 scanner = currentAdapter.bluetoothLeScanner
                 scanner?.startScan(scanCallback) ?: run {
                     postError("Сканер BLE недоступен")
@@ -404,6 +409,7 @@ class WatchConnectionRuntime private constructor(context: Context) {
                 scanStopTimeout = timeout
                 handler.postDelayed(timeout, SCAN_TIMEOUT_MS)
             } catch (error: SecurityException) {
+                stopScanLocked()
                 postError("Нет разрешения Bluetooth: ${error.message}")
             }
         }

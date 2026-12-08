@@ -24,14 +24,17 @@ void main() {
   group('startScan', () {
     test('granted: запускает сканирование через транспорт', () async {
       gateway = FakePermissionsGateway(
-        statuses: {Permission.bluetoothScan: PermissionStatus.granted},
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.granted,
+          Permission.bluetoothConnect: PermissionStatus.granted,
+        },
       );
       controller = buildController();
 
       await controller.startScan();
 
       expect(gateway.requested, [
-        [Permission.bluetoothScan],
+        [Permission.bluetoothScan, Permission.bluetoothConnect],
       ]);
       expect(transport.startScanCalls, 1);
       expect(controller.isScanning, isTrue);
@@ -40,7 +43,10 @@ void main() {
 
     test('denied: состояние не меняется, транспорт не вызывается', () async {
       gateway = FakePermissionsGateway(
-        statuses: {Permission.bluetoothScan: PermissionStatus.denied},
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.denied,
+          Permission.bluetoothConnect: PermissionStatus.granted,
+        },
       );
       controller = buildController();
 
@@ -52,10 +58,12 @@ void main() {
       expect(controller.bluetoothSettingsRequired, isFalse);
     });
 
-    test('permanentlyDenied: ведёт в настройки, транспорт не вызывается',
-        () async {
+    test('без CONNECT поиск не запускается даже при выданном SCAN', () async {
       gateway = FakePermissionsGateway(
-        statuses: {Permission.bluetoothScan: PermissionStatus.permanentlyDenied},
+        statuses: {
+          Permission.bluetoothScan: PermissionStatus.granted,
+          Permission.bluetoothConnect: PermissionStatus.denied,
+        },
       );
       controller = buildController();
 
@@ -63,12 +71,31 @@ void main() {
 
       expect(transport.startScanCalls, 0);
       expect(controller.linkState, WatchLinkState.disconnected);
-      expect(controller.lastError, contains('настройк'));
-      expect(controller.bluetoothSettingsRequired, isTrue);
-
-      await controller.openBluetoothPermissionsSettings();
-      expect(gateway.openSettingsCalls, 1);
+      expect(controller.lastError, contains('Нет разрешения Bluetooth'));
     });
+
+    test(
+      'permanentlyDenied: ведёт в настройки, транспорт не вызывается',
+      () async {
+        gateway = FakePermissionsGateway(
+          statuses: {
+            Permission.bluetoothScan: PermissionStatus.permanentlyDenied,
+            Permission.bluetoothConnect: PermissionStatus.granted,
+          },
+        );
+        controller = buildController();
+
+        await controller.startScan();
+
+        expect(transport.startScanCalls, 0);
+        expect(controller.linkState, WatchLinkState.disconnected);
+        expect(controller.lastError, contains('настройк'));
+        expect(controller.bluetoothSettingsRequired, isTrue);
+
+        await controller.openBluetoothPermissionsSettings();
+        expect(gateway.openSettingsCalls, 1);
+      },
+    );
   });
 
   group('connect', () {
@@ -121,7 +148,10 @@ void main() {
 
   test('успешный запрос сбрасывает флаг настроек после отказа', () async {
     gateway = FakePermissionsGateway(
-      statuses: {Permission.bluetoothScan: PermissionStatus.permanentlyDenied},
+      statuses: {
+        Permission.bluetoothScan: PermissionStatus.permanentlyDenied,
+        Permission.bluetoothConnect: PermissionStatus.granted,
+      },
     );
     controller = buildController();
 
