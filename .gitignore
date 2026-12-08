@@ -5,6 +5,9 @@ sportplus_flutter/.dart_tool/
 sportplus_flutter/.idea/
 sportplus_flutter/*.iml
 
+# Local release signing material
+.signing/
+
 # Python runtime and diagnostic output
 pc_ble/.venv/
 pc_ble/__pycache__/
