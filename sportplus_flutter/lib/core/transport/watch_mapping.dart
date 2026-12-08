@@ -90,8 +90,8 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
 /// `RemindActivity.java:610–716`): [defaultMask] — appId 0..7 (бит 0 —
 /// звонок, бит 1 — SMS, биты 2..7 — QQ/WeChat/Twitter/Facebook/WhatsApp/
 /// Skype), [extendMask] — appId 8..15 (Mail/TikTok/Instagram/LINE/
-/// KakaoTalk/Telegram/Viber/LinkedIn), [otherMask] — только бит 1
-/// («прочие», appId 16 — MAX и приложения без своей категории).
+/// KakaoTalk/Telegram/Viber/LinkedIn), [otherMask] — исходный бит «прочих»
+/// не используется: на Skmei 1301 appId 16 доставляется через WeChat.
 ///
 /// Вибрация в кадре 0x60 не передаётся (это настройка самих часов),
 /// поэтому в маски не входит.
@@ -118,11 +118,10 @@ int? freeAlarmSlot(Map<int, WatchAlarm> slots) {
       extendMask |= 1 << (deliveryAppId - 8);
     }
   }
-  return (
-    defaultMask: defaultMask,
-    extendMask: extendMask,
-    otherMask: settings.isAppEnabled(16) ? 0x02 : 0,
-  );
+  if (settings.isAppEnabled(PushAppId.other)) {
+    defaultMask |= 1 << PushAppId.weChat;
+  }
+  return (defaultMask: defaultMask, extendMask: extendMask, otherMask: 0);
 }
 
 /// Realtime-кадр 0x09 → снимок показателей.

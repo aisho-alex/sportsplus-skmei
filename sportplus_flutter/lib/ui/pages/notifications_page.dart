@@ -142,7 +142,8 @@ class NotificationsPage extends StatelessWidget {
                     _ToggleTile(
                       icon: Icons.apps_outlined,
                       title: 'Прочие приложения',
-                      subtitle: 'MAX и приложения без своей категории на часах',
+                      subtitle:
+                          'MAX и приложения без своей категории; канал WeChat',
                       value: settings.isAppEnabled(PushAppId.other),
                       enabled: detailsEnabled,
                       onChanged: (value) => _setOtherApps(value),
@@ -153,7 +154,8 @@ class NotificationsPage extends StatelessWidget {
                       title: const Text('Выбор приложений'),
                       subtitle: Text(
                         'Выбрано: ${_notificationApps.where((app) => settings.isAppEnabled(app.id)).length} '
-                        'из ${_notificationApps.length}. Telegram передаётся через канал WeChat.',
+                        'из ${_notificationApps.length}. Telegram и прочие приложения '
+                        'передаются через канал WeChat.',
                       ),
                       children: [
                         for (final app in _notificationApps)
@@ -387,7 +389,8 @@ class _DiagnosticsContent extends StatelessWidget {
           'Отправка в обход NotificationListener и фильтров категорий — '
           'проверьте в журнале, на какой appId часы реагируют. Кадр 0x4D '
           '(appId — во втором байте) уходит всегда, текстовые кадры — по '
-          'режиму push, полученному при подключении.',
+          'режиму push, полученному при подключении. Telegram и прочие '
+          'приложения передаются через WeChat.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
           ),
@@ -407,6 +410,13 @@ class _DiagnosticsContent extends StatelessWidget {
               label: 'Telegram',
               appId: PushAppId.telegram,
               tooltip: 'Совместимость: Telegram appId 13 → WeChat appId 3',
+              enabled: connected,
+              onPressed: controller.sendTestNotification,
+            ),
+            _DiagnosticButton(
+              label: 'Прочие (MAX)',
+              appId: PushAppId.other,
+              tooltip: 'Совместимость: прочие appId 16 → WeChat appId 3',
               enabled: connected,
               onPressed: controller.sendTestNotification,
             ),

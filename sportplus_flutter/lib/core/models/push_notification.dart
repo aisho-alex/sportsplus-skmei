@@ -9,8 +9,9 @@ import '../protocol/push_messages.dart';
 /// Кодирование кадров — [PushMessages]; очередь, пауза 50 мс между
 /// текстовыми кадрами и отмена при разрыве — ответственность транспорта.
 class PushNotification {
-  /// appId по умолчанию — 16 («прочие», opcode 0x80), как для неопознанных
-  /// пакетов в оригинале (`notifications.md` §3).
+  /// appId по умолчанию — 16 («прочие»), как для неопознанных пакетов в
+  /// оригинале (`notifications.md` §3). Нативная доставка на Skmei 1301
+  /// заменяет этот исходный appId на WeChat; базовый кодек сохраняет 0x80.
   factory PushNotification({
     int appId = PushAppId.other,
     String title = '',
@@ -18,7 +19,10 @@ class PushNotification {
   }) {
     if (appId < kPushMinAppId || appId > kPushMaxAppId) {
       throw ArgumentError.value(
-          appId, 'appId', 'должен быть $kPushMinAppId..$kPushMaxAppId');
+        appId,
+        'appId',
+        'должен быть $kPushMinAppId..$kPushMaxAppId',
+      );
     }
     // Пустой body оригинал отбрасывает молча (`y1/b.java:209–211`) —
     // на уровне модели это ошибка вызывающего кода.

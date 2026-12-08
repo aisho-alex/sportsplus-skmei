@@ -8,7 +8,7 @@ with the **Sports+** protocol. Verified on **Skmei 1301**, which shows up as
 Sports+ / Wearfit apps: no cloud, no account, no ads — the watch connects to
 your phone directly over Bluetooth LE.
 
-Current version: **1.1.4+6**.
+Current version: **1.1.5+7**.
 
 ## Supported watches
 
@@ -29,9 +29,9 @@ Current version: **1.1.4+6**.
   values;
 - adding, editing, enabling and disabling alarms in the three watch slots,
   including one-time alarms on a selected date with automatic cleanup;
-- per-category and per-app notification settings, including Telegram (using the
-  working WeChat channel on Skmei 1301), and forwarding of calls, SMS and system
-  notifications;
+- per-category and per-app notification settings; on Skmei 1301, Telegram, MAX
+  and other apps use the working WeChat channel; calls, SMS and system
+  notifications are supported;
 - diagnostic notification frames and a BLE exchange log;
 - foreground service keeping the connection alive after the Activity is
   minimized.

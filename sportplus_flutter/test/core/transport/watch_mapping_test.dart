@@ -215,7 +215,7 @@ void main() {
       expect(masks.otherMask, 0);
     });
 
-    test('прочие (otherApps) поднимают только otherMask', () {
+    test('прочие (otherApps) поднимают бит WeChat без otherMask', () {
       final masks = notificationMasks(
         const NotificationSettings(
           enabled: true,
@@ -228,7 +228,7 @@ void main() {
       );
       expect(
         (masks.defaultMask, masks.extendMask, masks.otherMask),
-        (0, 0, 0x02),
+        (0x08, 0, 0),
       );
     });
 

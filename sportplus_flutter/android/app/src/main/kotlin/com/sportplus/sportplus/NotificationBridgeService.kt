@@ -310,7 +310,7 @@ object NotificationAppIds {
         "com.microsoft.office.outlook",
     )
 
-    /** MAX (мессенджер VK). Своей иконки у часов нет — слот «прочие». */
+    /** MAX (мессенджер VK). Исходный слот «прочие», доставка через WeChat. */
     private val maxPackages = setOf(
         "ru.oneme.app",
     )

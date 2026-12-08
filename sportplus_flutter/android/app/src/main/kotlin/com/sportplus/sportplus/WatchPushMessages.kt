@@ -16,10 +16,9 @@ object WatchPushMessages {
         textEnabled: Boolean,
     ): List<ByteArray> {
         require(appId in 0..16)
-        val deliveryAppId = if (appId == NotificationAppIds.TELEGRAM) {
-            NotificationAppIds.WE_CHAT
-        } else {
-            appId
+        val deliveryAppId = when (appId) {
+            NotificationAppIds.TELEGRAM, NotificationAppIds.OTHER -> NotificationAppIds.WE_CHAT
+            else -> appId
         }
         val event = WatchProtocol.frame(EVENT_OPCODE, byteArrayOf(deliveryAppId.toByte()))
         if (!textEnabled) return listOf(event)

@@ -207,7 +207,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('карточка «Диагностика»: четыре кнопки и пояснение про 0x4D', (
+  testWidgets('карточка «Диагностика»: пять кнопок и пояснение про 0x4D', (
     tester,
   ) async {
     await pumpPage(tester);
@@ -218,6 +218,7 @@ void main() {
     expect(find.text('Диагностика'), findsOneWidget);
     expect(diagnosticButton('WeChat'), findsOneWidget);
     expect(diagnosticButton('Telegram'), findsOneWidget);
+    expect(diagnosticButton('Прочие (MAX)'), findsOneWidget);
     expect(diagnosticButton('SMS'), findsOneWidget);
     expect(diagnosticButton('Звонок'), findsOneWidget);
     expect(find.textContaining('0x4D'), findsOneWidget);
@@ -232,12 +233,12 @@ void main() {
     final buttons = tester
         .widgetList<OutlinedButton>(find.byType(OutlinedButton))
         .toList();
-    expect(buttons, hasLength(4));
+    expect(buttons, hasLength(5));
     expect(buttons.every((button) => button.onPressed == null), isTrue);
     expect(find.text('Доступно при подключённых часах.'), findsOneWidget);
   });
 
-  testWidgets('диагностические кнопки отправляют appIds 3, 13, 1 и 0', (
+  testWidgets('диагностические кнопки отправляют appIds 3, 13, 16, 1 и 0', (
     tester,
   ) async {
     final bridge = FakeNotificationBridge()..accessGranted = true;
@@ -255,6 +256,7 @@ void main() {
     final buttons = <String, int>{
       'WeChat': PushAppId.weChat,
       'Telegram': PushAppId.telegram,
+      'Прочие (MAX)': PushAppId.other,
       'SMS': PushAppId.sms,
       'Звонок': PushAppId.incomingCall,
     };
@@ -268,6 +270,7 @@ void main() {
     expect(transport.sentNotifications.map((n) => n.appId), [
       PushAppId.weChat,
       PushAppId.telegram,
+      PushAppId.other,
       PushAppId.sms,
       PushAppId.incomingCall,
     ]);

@@ -6,11 +6,11 @@ import org.junit.Test
 
 class WatchPushMessagesTest {
     @Test
-    fun `event and sound only plan match Dart golden frames`() {
+    fun `other apps use WeChat event in sound only mode`() {
         val plan = WatchPushMessages.plan(16, "Title", "Body", textEnabled = false)
         assertEquals(1, plan.size)
         assertEquals(
-            "4D 10 00 00 00 00 00 00 00 00 00 00 00 00 00 5D",
+            "4D 03 00 00 00 00 00 00 00 00 00 00 00 00 00 50",
             hex(plan[0]),
         )
     }
@@ -24,6 +24,18 @@ class WatchPushMessagesTest {
         )
         assertTrue(plan.drop(1).all { (it[0].toInt() and 0xff) == 0x73 })
         assertTrue(plan.none { (it[0].toInt() and 0xff) == 0x7d })
+    }
+
+    @Test
+    fun `other apps are delivered through WeChat appId`() {
+        val plan = WatchPushMessages.plan(16, "MAX", "Test", textEnabled = true)
+        assertEquals(
+            "4D 03 00 00 00 00 00 00 00 00 00 00 00 00 00 50",
+            hex(plan[0]),
+        )
+        assertTrue(plan.drop(1).isNotEmpty())
+        assertTrue(plan.drop(1).all { (it[0].toInt() and 0xff) == 0x73 })
+        assertTrue(plan.none { (it[0].toInt() and 0xff) == 0x80 })
     }
 
     @Test

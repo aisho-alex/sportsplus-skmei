@@ -7,8 +7,8 @@
 /// `android.textLines` → `android.subText` → title) и маппит пакет на appId
 /// 0..16 по таблице Sports+;
 /// MAX (`ru.oneme.app`) явно отображён на appId 16 («прочие»). Здесь appId
-/// уже совпадает с [PushAppId], так что событие можно напрямую передавать в
-/// `PushMessages.notifyEvent` / `PushMessages.textFrames`.
+/// уже совпадает с [PushAppId], поэтому исходная категория сохраняется для
+/// фильтров и журнала; при доставке на Skmei 1301 appId 16 заменяется на WeChat.
 ///
 /// Доставка выполняется нативным `WatchNotificationDispatcher`: Flutter
 /// получает только диагностические события sent/filtered/error. До подписки
