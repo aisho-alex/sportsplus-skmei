@@ -69,6 +69,9 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Prepare Android project
+        run: flutter build apk --debug --config-only
+
       - name: Run native JVM tests
         working-directory: sportplus_flutter/android
         run: ./gradlew :app:testDebugUnitTest
