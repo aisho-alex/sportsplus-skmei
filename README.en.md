@@ -34,8 +34,8 @@ Key features:
 - 15 days of steps and calories history, 7/15-day charts;
 - management of three alarm slots, including one-time alarms on a selected date;
 - forwarding calls, SMS and system notifications to the watch with per-app
-  selection; Telegram, MAX and other apps use the WeChat compatibility channel
-  on Skmei 1301;
+  selection, including specific apps in "Other"; Telegram, MAX and other apps
+  use the WeChat compatibility channel on Skmei 1301;
 - local persistence of history, settings, last device and BLE log;
 - foreground service keeping the connection alive when the app is minimized.
 

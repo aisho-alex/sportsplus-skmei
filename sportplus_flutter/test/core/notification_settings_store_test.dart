@@ -74,6 +74,126 @@ void main() {
     expect(empty.enabledAppIds, isEmpty);
   });
 
+  test('пакеты «прочих» сохраняются отсортированным списком', () async {
+    await store.save(
+      settings.copyWith(
+        enabledOtherPackages: {'ru.oneme.app', 'com.example.bank'},
+      ),
+    );
+
+    final raw = await preferences.getString(
+      SharedPreferencesNotificationSettingsStore.storageKey,
+    );
+    final json = jsonDecode(raw!) as Map<String, dynamic>;
+    expect(json['version'], 3);
+    expect(json['enabledOtherPackages'], <String>[
+      'com.example.bank',
+      'ru.oneme.app',
+    ]);
+
+    final loaded = await store.load();
+    expect(loaded!.enabledOtherPackages, {'com.example.bank', 'ru.oneme.app'});
+  });
+
+  test(
+    'null-набор не пишется, пустой — пишется явным пустым списком',
+    () async {
+      final key = SharedPreferencesNotificationSettingsStore.storageKey;
+
+      await store.save(settings);
+      var json =
+          jsonDecode((await preferences.getString(key))!)
+              as Map<String, dynamic>;
+      expect(json.containsKey('enabledOtherPackages'), isFalse);
+      expect((await store.load())!.enabledOtherPackages, isNull);
+
+      await store.save(settings.copyWith(enabledOtherPackages: <String>{}));
+      json =
+          jsonDecode((await preferences.getString(key))!)
+              as Map<String, dynamic>;
+      expect(json['enabledOtherPackages'], isEmpty);
+      final loaded = await store.load();
+      expect(loaded!.enabledOtherPackages, isNotNull);
+      expect(loaded.enabledOtherPackages, isEmpty);
+    },
+  );
+
+  test('дубликаты в сохранённом списке схлопываются при чтении', () async {
+    await preferences.setString(
+      SharedPreferencesNotificationSettingsStore.storageKey,
+      jsonEncode(<String, Object>{
+        'enabled': true,
+        'enabledOtherPackages': <String>[
+          'ru.oneme.app',
+          'ru.oneme.app',
+          'com.example.bank',
+        ],
+      }),
+    );
+
+    expect((await store.load())!.enabledOtherPackages, {
+      'ru.oneme.app',
+      'com.example.bank',
+    });
+  });
+
+  test('схема v2 без ключа пакетов читается как «все прочие»', () async {
+    await preferences.setString(
+      SharedPreferencesNotificationSettingsStore.storageKey,
+      jsonEncode(<String, Object>{
+        'version': 2,
+        'enabled': true,
+        'incomingCalls': false,
+        'sms': false,
+        'messengers': true,
+        'otherApps': true,
+        'vibration': true,
+        'enabledAppIds': <int>[13],
+      }),
+    );
+
+    final loaded = await store.load();
+
+    expect(loaded!.enabledOtherPackages, isNull);
+    expect(loaded.enabledAppIds, {13});
+    expect(loaded.otherApps, isTrue);
+  });
+
+  test('запись только с пакетами дополняется стартовыми значениями', () async {
+    await preferences.setString(
+      SharedPreferencesNotificationSettingsStore.storageKey,
+      jsonEncode(<String, Object>{
+        'enabledOtherPackages': <String>['ru.oneme.app'],
+      }),
+    );
+
+    final loaded = await store.load();
+
+    expect(loaded!.enabledOtherPackages, {'ru.oneme.app'});
+    expect(loaded.enabled, isTrue);
+    expect(loaded.otherApps, isFalse);
+  });
+
+  test('некорректные пакеты отклоняются без перезаписи', () async {
+    final key = SharedPreferencesNotificationSettingsStore.storageKey;
+    for (final bad in <Object>[
+      'ru.oneme.app',
+      <int>[1, 2],
+      <String>['ok', ''],
+      <String>['ok', '  '],
+      <Object>['ok', 3],
+    ]) {
+      final raw = jsonEncode(<String, Object>{
+        'enabled': true,
+        'enabledOtherPackages': bad,
+      });
+      await preferences.setString(key, raw);
+
+      await expectLater(store.load(), throwsFormatException, reason: '$bad');
+      expect(await preferences.getString(key), raw);
+    }
+  });
+
   test('частичная запись дополняется стартовыми значениями', () async {
     await preferences.setString(
       SharedPreferencesNotificationSettingsStore.storageKey,

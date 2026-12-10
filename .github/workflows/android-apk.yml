@@ -69,6 +69,10 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Run native JVM tests
+        working-directory: sportplus_flutter/android
+        run: ./gradlew :app:testDebugUnitTest
+
       - name: Prepare release signing key
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
         env:

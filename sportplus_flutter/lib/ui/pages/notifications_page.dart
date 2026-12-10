@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/app_controller.dart';
 import '../../core/models/notification_settings.dart';
+import '../../core/notifications/android_notification_bridge.dart';
 import '../../core/protocol/push_messages.dart';
 import '../widgets/section_card.dart';
 
@@ -20,7 +23,6 @@ const _notificationApps = <({int id, String name})>[
   (id: PushAppId.telegram, name: 'Telegram'),
   (id: PushAppId.viber, name: 'Viber'),
   (id: PushAppId.linkedIn, name: 'LinkedIn'),
-  (id: PushAppId.other, name: 'Остальные приложения'),
 ];
 
 class NotificationsPage extends StatelessWidget {
@@ -35,6 +37,7 @@ class NotificationsPage extends StatelessWidget {
     final settings = controller.notificationSettings;
     final connected = controller.isConnected;
     final detailsEnabled = connected && settings.enabled;
+    final hasOtherAppsSource = controller.hasNotificationSource;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
@@ -142,12 +145,19 @@ class NotificationsPage extends StatelessWidget {
                     _ToggleTile(
                       icon: Icons.apps_outlined,
                       title: 'Прочие приложения',
-                      subtitle:
-                          'MAX и приложения без своей категории; канал WeChat',
+                      subtitle: _otherAppsSubtitle(settings),
                       value: settings.isAppEnabled(PushAppId.other),
                       enabled: detailsEnabled,
-                      onChanged: (value) => _setOtherApps(value),
+                      onChanged: (value) =>
+                          controller.setOtherAppsEnabled(value),
                     ),
+                    if (hasOtherAppsSource) ...[
+                      const Divider(),
+                      _OtherAppsSection(
+                        controller: controller,
+                        enabled: detailsEnabled,
+                      ),
+                    ],
                     const Divider(),
                     ExpansionTile(
                       leading: const Icon(Icons.tune_outlined),
@@ -239,6 +249,20 @@ class NotificationsPage extends StatelessWidget {
     return true;
   }
 
+  String _otherAppsSubtitle(NotificationSettings settings) {
+    if (!settings.isAppEnabled(PushAppId.other)) {
+      return 'MAX и приложения без своей категории; канал WeChat';
+    }
+    final packages = settings.enabledOtherPackages;
+    if (packages == null) {
+      return 'Все приложения без своей категории; канал WeChat';
+    }
+    if (packages.isEmpty) {
+      return 'Ни одно приложение не выбрано — уведомления не передаются';
+    }
+    return 'Выбрано приложений: ${packages.length}; канал WeChat';
+  }
+
   Future<void> _setMessengers(bool enabled) {
     final settings = controller.notificationSettings;
     final selected = <int>{
@@ -250,18 +274,6 @@ class NotificationsPage extends StatelessWidget {
     }
     return _apply(
       settings.copyWith(messengers: enabled, enabledAppIds: selected),
-    );
-  }
-
-  Future<void> _setOtherApps(bool enabled) {
-    final settings = controller.notificationSettings;
-    final selected = <int>{
-      for (var appId = 2; appId <= 16; appId++)
-        if (settings.isAppEnabled(appId)) appId,
-    };
-    enabled ? selected.add(PushAppId.other) : selected.remove(PushAppId.other);
-    return _apply(
-      settings.copyWith(otherApps: enabled, enabledAppIds: selected),
     );
   }
 
@@ -504,6 +516,311 @@ class _ToggleTile extends StatelessWidget {
       ),
       title: Text(title),
       subtitle: Text(subtitle),
+    );
+  }
+}
+
+/// Раскрываемый выбор приложений без собственной категории (appId 16).
+///
+/// Список запрашивается у Android-моста при первом раскрытии: в нём только
+/// приложения с launcher-активностью. Ранее выбранные пакеты, которых там
+/// нет, показываются отдельными строками, чтобы ограничение не терялось.
+class _OtherAppsSection extends StatefulWidget {
+  const _OtherAppsSection({required this.controller, required this.enabled});
+
+  final AppController controller;
+  final bool enabled;
+
+  @override
+  State<_OtherAppsSection> createState() => _OtherAppsSectionState();
+}
+
+class _OtherAppsSectionState extends State<_OtherAppsSection> {
+  final TextEditingController _search = TextEditingController();
+  List<NotificationAppInfo>? _apps;
+  Object? _error;
+  bool _loading = false;
+  bool _expanded = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  NotificationSettings get _settings => widget.controller.notificationSettings;
+
+  Set<String>? get _selection => _settings.enabledOtherPackages;
+
+  Future<void> _load() async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final apps = await widget.controller.listNotificationApps();
+      if (!mounted) return;
+      final other = apps.where((app) => app.appId == PushAppId.other).toList()
+        ..sort(
+          (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+        );
+      setState(() {
+        _apps = other;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  void _retry() {
+    setState(() {
+      _apps = null;
+      _error = null;
+    });
+    unawaited(_load());
+  }
+
+  bool _isSelected(String packageName) =>
+      _selection?.contains(packageName) ?? true;
+
+  /// Пакеты, выбранные ранее, но отсутствующие среди запускаемых приложений.
+  List<String> get _extraPackages {
+    final selection = _selection;
+    final apps = _apps;
+    if (selection == null || apps == null) return const <String>[];
+    final known = <String>{for (final app in apps) app.packageName};
+    return selection.where((package) => !known.contains(package)).toList()
+      ..sort();
+  }
+
+  List<NotificationAppInfo> get _visibleApps {
+    final apps = _apps ?? const <NotificationAppInfo>[];
+    final query = _query.trim().toLowerCase();
+    if (query.isEmpty) return apps;
+    return apps
+        .where(
+          (app) =>
+              app.label.toLowerCase().contains(query) ||
+              app.packageName.toLowerCase().contains(query),
+        )
+        .toList();
+  }
+
+  List<String> get _visibleExtras {
+    final query = _query.trim().toLowerCase();
+    if (query.isEmpty) return _extraPackages;
+    return _extraPackages
+        .where((package) => package.toLowerCase().contains(query))
+        .toList();
+  }
+
+  Set<String> get _availablePackages => <String>{
+    for (final app in _apps ?? const <NotificationAppInfo>[])
+      if (app.appId == PushAppId.other) app.packageName,
+    ...?_selection,
+  };
+
+  Future<void> _togglePackage(String packageName, bool enabled) async {
+    await widget.controller.setOtherPackageEnabled(
+      packageName,
+      enabled,
+      availablePackages: _availablePackages,
+    );
+  }
+
+  String get _summary {
+    final selection = _selection;
+    if (selection == null) return 'Все прочие приложения';
+    if (selection.isEmpty) return 'Ничего не выбрано';
+    if (_apps == null) return 'Выбрано: ${selection.length}';
+    return 'Выбрано: ${selection.length} из $_totalCount';
+  }
+
+  int get _totalCount => (_apps?.length ?? 0) + _extraPackages.length;
+
+  @override
+  Widget build(BuildContext context) {
+    return ExpansionTile(
+      key: const ValueKey('other-apps-expansion'),
+      leading: const Icon(Icons.playlist_add_check_outlined),
+      title: const Text('Список прочих приложений'),
+      subtitle: Text(_summary),
+      onExpansionChanged: (expanded) {
+        setState(() => _expanded = expanded);
+        if (expanded && _apps == null && !_loading) unawaited(_load());
+      },
+      children: [
+        if (_expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 16, 12),
+            child: _buildBody(context),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Expanded(child: Text('Загрузка приложений…')),
+          ],
+        ),
+      );
+    }
+
+    final error = _error;
+    if (error != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Не удалось загрузить список приложений: $error',
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _retry,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Повторить'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final apps = _visibleApps;
+    final extras = _visibleExtras;
+    final selection = _selection;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (selection == null)
+          Text(
+            'Выбраны все прочие приложения. Отключите ненужные, чтобы '
+            'ограничить список.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          )
+        else if (selection.isEmpty)
+          Text(
+            'Ни одно прочее приложение не выбрано — уведомления не '
+            'передаются.',
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+          )
+        else
+          Text(
+            'Выбрано: ${selection.length} из $_totalCount.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            TextButton.icon(
+              onPressed: widget.enabled
+                  ? () => widget.controller.setOtherPackagesSelection(null)
+                  : null,
+              icon: const Icon(Icons.done_all, size: 18),
+              label: const Text('Все'),
+            ),
+            TextButton.icon(
+              onPressed: widget.enabled
+                  ? () => widget.controller.setOtherPackagesSelection(
+                      const <String>{},
+                    )
+                  : null,
+              icon: const Icon(Icons.remove_done, size: 18),
+              label: const Text('Ничего'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        TextField(
+          controller: _search,
+          enabled: widget.enabled,
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Поиск по названию или пакету',
+            prefixIcon: const Icon(Icons.search, size: 18),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Очистить поиск',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () {
+                      _search.clear();
+                      setState(() => _query = '');
+                    },
+                  ),
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (value) => setState(() => _query = value),
+        ),
+        if (apps.isEmpty && extras.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              _query.trim().isEmpty
+                  ? 'Приложения не найдены.'
+                  : 'Ничего не найдено по запросу «${_query.trim()}».',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          )
+        else ...[
+          const SizedBox(height: 4),
+          for (final app in apps)
+            SwitchListTile(
+              value: _isSelected(app.packageName),
+              onChanged: widget.enabled
+                  ? (value) => _togglePackage(app.packageName, value)
+                  : null,
+              title: Text(app.label.isEmpty ? app.packageName : app.label),
+              subtitle: app.label.isEmpty ? null : Text(app.packageName),
+              contentPadding: const EdgeInsets.only(left: 8, right: 8),
+              dense: true,
+            ),
+          for (final package in extras)
+            SwitchListTile(
+              value: true,
+              onChanged: widget.enabled
+                  ? (value) => _togglePackage(package, value)
+                  : null,
+              title: Text(package),
+              subtitle: const Text(
+                'Пакет не найден среди запускаемых приложений',
+              ),
+              contentPadding: const EdgeInsets.only(left: 8, right: 8),
+              dense: true,
+            ),
+        ],
+      ],
     );
   }
 }

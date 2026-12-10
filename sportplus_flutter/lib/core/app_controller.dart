@@ -36,6 +36,7 @@ enum _NotificationField {
   otherApps,
   vibration,
   enabledAppIds,
+  enabledOtherPackages,
 }
 
 /// Состояние приложения и единственная точка отправки команд в транспорт.
@@ -521,6 +522,71 @@ class AppController extends ChangeNotifier {
     );
   }
 
+  /// Включает/выключает категорию «прочие приложения» (appId 16).
+  ///
+  /// Выбранные пакеты не стираются: повторное включение вернёт прежний
+  /// allowlist и не потребует выбирать приложения заново. Если включён
+  /// явный список приложений, appId 16 синхронизируется с ним.
+  Future<bool> setOtherAppsEnabled(bool enabled) async {
+    final current = _notificationSettings;
+    final selected = current.enabledAppIds;
+    final updatedAppIds = selected == null ? null : Set<int>.of(selected);
+    if (updatedAppIds != null) {
+      if (enabled) {
+        updatedAppIds.add(16);
+      } else {
+        updatedAppIds.remove(16);
+      }
+    }
+    return updateNotificationSettings(
+      current.copyWith(otherApps: enabled, enabledAppIds: updatedAppIds),
+    );
+  }
+
+  /// Включает/выключает одно «прочее» приложение по Android package name.
+  ///
+  /// Если сейчас действует старый режим «все прочие» (`null`), из
+  /// [availablePackages] сначала материализуется явный набор, и изменение
+  /// применяется к нему — иначе выключение одного пакета не имело бы
+  /// эффекта. Категория appId 16 при этом включается.
+  Future<bool> setOtherPackageEnabled(
+    String packageName,
+    bool enabled, {
+    required Set<String> availablePackages,
+  }) async {
+    final current = _notificationSettings;
+    final selected = current.enabledOtherPackages == null
+        ? Set<String>.of(availablePackages)
+        : Set<String>.of(current.enabledOtherPackages!);
+    if (enabled) {
+      selected.add(packageName);
+    } else {
+      selected.remove(packageName);
+    }
+    final appIds = current.enabledAppIds;
+    return updateNotificationSettings(
+      current.copyWith(
+        otherApps: true,
+        enabledAppIds: appIds == null ? null : ({...appIds}..add(16)),
+        enabledOtherPackages: selected,
+      ),
+    );
+  }
+
+  /// Задаёт выбор всех (`null`) или ни одного (`{}`) «прочего» приложения.
+  ///
+  /// Категория appId 16 не меняется: родительский переключатель остаётся
+  /// единственным способом полностью запретить доставку.
+  Future<bool> setOtherPackagesSelection(Set<String>? selection) async {
+    final current = _notificationSettings;
+    return updateNotificationSettings(
+      current.copyWith(
+        enabledOtherPackages: selection,
+        clearEnabledOtherPackages: selection == null,
+      ),
+    );
+  }
+
   /// Диагностическая отправка уведомления с явно заданным [appId].
   ///
   /// В отличие от пути через Android NotificationListener
@@ -578,6 +644,17 @@ class AppController extends ChangeNotifier {
     } catch (error) {
       _fail('Не удалось открыть настройки доступа к уведомлениям: $error');
     }
+  }
+
+  /// Приложения с launcher-активностью для выбора в «Прочих».
+  ///
+  /// Без Android-моста (десктоп и тесты) возвращается пустой список.
+  /// Ошибки моста не перехватываются: UI показывает их вместе с действием
+  /// повторной загрузки.
+  Future<List<NotificationAppInfo>> listNotificationApps() async {
+    final bridge = _notificationBridge;
+    if (bridge == null) return const <NotificationAppInfo>[];
+    return bridge.listNotificationApps();
   }
 
   /// Открывает системные настройки приложения — единственный путь выдать
@@ -740,7 +817,7 @@ class AppController extends ChangeNotifier {
             direction: LogDirection.system,
             message:
                 'Уведомление ${event.packageName} пропущено: '
-                'категория выключена',
+                '${_filterReasonText(event.filterReason)}',
             detail: _notificationDiagnostic(event),
           ),
         );
@@ -763,11 +840,20 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  String _filterReasonText(String? reason) => switch (reason) {
+    'category' => 'категория выключена',
+    'package' => 'приложение не выбрано',
+    // Старые нативные события не передавали причину: не приписываем им
+    // конкретную категорию или пакет.
+    _ => 'доставка запрещена настройками',
+  };
+
   String _notificationDiagnostic(AndroidNotification event) => <String>[
     'appId ${event.appId}',
     if (event.notificationKey != null) 'key ${event.notificationKey}',
     if (event.contentHash != null) 'hash ${event.contentHash}',
     if (event.dispatchStatus != null) 'status ${event.dispatchStatus}',
+    if (event.filterReason != null) 'filterReason ${event.filterReason}',
     if (event.error != null) 'error ${event.error}',
     'posted ${event.postedAt.toIso8601String()}',
   ].join('; ');
@@ -809,6 +895,12 @@ class AppController extends ChangeNotifier {
 
   NotificationSettings _mergeLoadedSettings(NotificationSettings loaded) {
     final current = _notificationSettings;
+    final keepAppIds = _userChangedFields.contains(
+      _NotificationField.enabledAppIds,
+    );
+    final keepOtherPackages = _userChangedFields.contains(
+      _NotificationField.enabledOtherPackages,
+    );
     return loaded.copyWith(
       enabled: _userChangedFields.contains(_NotificationField.enabled)
           ? current.enabled
@@ -829,10 +921,13 @@ class AppController extends ChangeNotifier {
       vibration: _userChangedFields.contains(_NotificationField.vibration)
           ? current.vibration
           : null,
-      enabledAppIds:
-          _userChangedFields.contains(_NotificationField.enabledAppIds)
-          ? current.enabledAppIds
+      enabledAppIds: keepAppIds ? current.enabledAppIds : null,
+      clearEnabledAppIds: keepAppIds && current.enabledAppIds == null,
+      enabledOtherPackages: keepOtherPackages
+          ? current.enabledOtherPackages
           : null,
+      clearEnabledOtherPackages:
+          keepOtherPackages && current.enabledOtherPackages == null,
     );
   }
 
@@ -850,6 +945,8 @@ class AppController extends ChangeNotifier {
       if (before.vibration != after.vibration) _NotificationField.vibration,
       if (!setEquals(before.enabledAppIds, after.enabledAppIds))
         _NotificationField.enabledAppIds,
+      if (!setEquals(before.enabledOtherPackages, after.enabledOtherPackages))
+        _NotificationField.enabledOtherPackages,
     };
   }
 

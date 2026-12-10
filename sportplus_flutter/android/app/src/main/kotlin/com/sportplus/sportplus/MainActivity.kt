@@ -47,10 +47,13 @@ class MainActivity : FlutterActivity() {
                             messengers = call.argument<Boolean>("messengers") ?: false,
                             otherApps = call.argument<Boolean>("otherApps") ?: false,
                             enabledAppIds = call.argument<List<Int>>("enabledAppIds")?.toSet(),
+                            enabledOtherPackages =
+                                call.argument<List<String>>("enabledOtherPackages")?.toSet(),
                         ),
                     )
                     result.success(null)
                 }
+                "listNotificationApps" -> listNotificationApps(result)
                 else -> result.notImplemented()
             }
         }
@@ -235,6 +238,56 @@ class MainActivity : FlutterActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
+
+    /**
+     * Список приложений с launcher-активностью для выбора в «Прочих».
+     * Запрос PackageManager выполняется вне UI-потока: на устройствах с
+     * сотнями пакетов он заметно блокирует главный поток.
+     */
+    private fun listNotificationApps(result: MethodChannel.Result) {
+        Thread {
+            val apps = try {
+                queryLaunchableApps()
+            } catch (error: Exception) {
+                runOnUiThread { result.error("list_failed", error.message, null) }
+                return@Thread
+            }
+            runOnUiThread { result.success(apps) }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryLaunchableApps(): List<Map<String, Any>> {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val manager = packageManager
+        return manager.queryIntentActivities(intent, 0)
+            .asSequence()
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .filter { it.packageName != packageName }
+            .distinctBy { it.packageName }
+            .map {
+                NotificationAppEntry(
+                    packageName = it.packageName,
+                    label = manager.getApplicationLabel(it).toString(),
+                    appId = NotificationAppIds.forPackage(it.packageName),
+                )
+            }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            .map {
+                mapOf(
+                    "packageName" to it.packageName,
+                    "label" to it.label,
+                    "appId" to it.appId,
+                )
+            }
+            .toList()
+    }
+
+    private data class NotificationAppEntry(
+        val packageName: String,
+        val label: String,
+        val appId: Int,
+    )
 
     private fun isIgnoringBatteryOptimizations(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true

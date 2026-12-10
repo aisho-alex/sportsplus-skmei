@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sportplus/core/app_controller.dart';
 import 'package:sportplus/core/commands/watch_command.dart';
+import 'package:sportplus/core/notifications/android_notification_bridge.dart';
 import 'package:sportplus/core/protocol/push_messages.dart';
 
 import '../helpers/test_fakes.dart';
@@ -44,6 +45,46 @@ void main() {
     expect(bridge.openSettingsCalls, 1);
   });
 
+  group('listNotificationApps', () {
+    test('делегирует мосту и возвращает его список', () async {
+      bridge.notificationApps = const <NotificationAppInfo>[
+        NotificationAppInfo(
+          packageName: 'ru.oneme.app',
+          label: 'MAX',
+          appId: PushAppId.other,
+        ),
+      ];
+
+      final apps = await controller.listNotificationApps();
+
+      expect(bridge.listAppsCalls, 1);
+      expect(apps, hasLength(1));
+      expect(apps.single.packageName, 'ru.oneme.app');
+      expect(apps.single.label, 'MAX');
+      expect(apps.single.appId, PushAppId.other);
+    });
+
+    test('без источника возвращает пустой список', () async {
+      final desktop = AppController(
+        transport: FakeTransport(),
+        clock: () => DateTime(2026, 12, 2, 10, 30),
+      );
+      addTearDown(desktop.dispose);
+
+      expect(await desktop.listNotificationApps(), isEmpty);
+    });
+
+    test('ошибка моста не перехватывается', () async {
+      bridge.listAppsError = StateError('канал недоступен');
+
+      await expectLater(
+        controller.listNotificationApps(),
+        throwsA(isA<StateError>()),
+      );
+      expect(controller.lastError, isNull);
+    });
+  });
+
   test('ошибка проверки доступа попадает в lastError', () async {
     bridge.accessError = StateError('канал недоступен');
     await controller.refreshNotificationAccess();
@@ -78,6 +119,7 @@ void main() {
         appId: PushAppId.other,
         title: 'MAX',
         dispatchStatus: 'filtered',
+        filterReason: 'category',
       ),
     );
     await pumpEventQueue();
@@ -86,6 +128,47 @@ void main() {
     expect(controller.log.first.message, contains('категория выключена'));
     expect(controller.log.first.message, isNot(contains('MAX')));
     expect(controller.log.first.detail, contains('appId 16'));
+    expect(controller.log.first.detail, contains('filterReason category'));
+  });
+
+  test('filtered package журналирует невыбранное приложение', () async {
+    await connect();
+    bridge.emit(
+      systemNotification(
+        appId: PushAppId.other,
+        title: 'MAX',
+        dispatchStatus: 'filtered',
+        filterReason: 'package',
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(transport.sentNotifications, isEmpty);
+    expect(controller.log.first.message, contains('приложение не выбрано'));
+    expect(
+      controller.log.first.message,
+      isNot(contains('категория выключена')),
+    );
+    expect(controller.log.first.message, isNot(contains('MAX')));
+    expect(controller.log.first.detail, contains('filterReason package'));
+  });
+
+  test('filtered без причины использует обобщённую формулировку', () async {
+    await connect();
+    bridge.emit(
+      systemNotification(appId: PushAppId.other, dispatchStatus: 'filtered'),
+    );
+    await pumpEventQueue();
+
+    expect(
+      controller.log.first.message,
+      contains('доставка запрещена настройками'),
+    );
+    expect(
+      controller.log.first.message,
+      isNot(contains('категория выключена')),
+    );
+    expect(controller.log.first.detail, isNot(contains('filterReason')));
   });
 
   test('dropped-событие моста журналируется и не уходит на часы', () async {
@@ -158,6 +241,207 @@ void main() {
         .whereType<SetNotificationSettingsCommand>()
         .single;
     expect(command.settings.enabledAppIds, {PushAppId.telegram});
+  });
+
+  group('прочие приложения по package name', () {
+    test('выключение пакета в режиме «все» материализует allowlist', () async {
+      await connect();
+      expect(controller.notificationSettings.enabledOtherPackages, isNull);
+
+      final ok = await controller.setOtherPackageEnabled(
+        'ru.oneme.app',
+        false,
+        availablePackages: {'ru.oneme.app', 'com.example.bank'},
+      );
+
+      expect(ok, isTrue);
+      final settings = controller.notificationSettings;
+      expect(settings.enabledOtherPackages, {'com.example.bank'});
+      expect(settings.otherApps, isTrue);
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'ru.oneme.app'),
+        isFalse,
+      );
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'com.example.bank'),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(bridge.syncedSettings.last.enabledOtherPackages, {
+        'com.example.bank',
+      });
+      final command = transport.sentCommands
+          .whereType<SetNotificationSettingsCommand>()
+          .single;
+      expect(command.settings.enabledOtherPackages, {'com.example.bank'});
+    });
+
+    test('включение пакета не включает остальные', () async {
+      await connect();
+
+      await controller.setOtherPackageEnabled(
+        'com.example.chat',
+        true,
+        availablePackages: {'com.example.bank'},
+      );
+
+      final settings = controller.notificationSettings;
+      expect(settings.enabledOtherPackages, {
+        'com.example.bank',
+        'com.example.chat',
+      });
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'com.example.bank'),
+        isTrue,
+      );
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'com.example.unlisted'),
+        isFalse,
+      );
+    });
+
+    test(
+      'явный allowlist не пополняется доступными при следующем изменении',
+      () async {
+        await connect();
+        await controller.setOtherPackageEnabled(
+          'a',
+          false,
+          availablePackages: {'a', 'b'},
+        );
+        await pumpEventQueue();
+
+        await controller.setOtherPackageEnabled(
+          'c',
+          true,
+          availablePackages: {'a', 'b', 'c'},
+        );
+
+        expect(controller.notificationSettings.enabledOtherPackages, {
+          'b',
+          'c',
+        });
+      },
+    );
+
+    test('«Все» и «Ничего» задают null и пустой набор', () async {
+      await connect();
+      await controller.setOtherPackageEnabled(
+        'ru.oneme.app',
+        true,
+        availablePackages: <String>{},
+      );
+      expect(controller.notificationSettings.enabledOtherPackages, {
+        'ru.oneme.app',
+      });
+
+      await controller.setOtherPackagesSelection(<String>{});
+      expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+      expect(
+        controller.notificationSettings.isPackageEnabled(
+          PushAppId.other,
+          'ru.oneme.app',
+        ),
+        isFalse,
+      );
+
+      await controller.setOtherPackagesSelection(null);
+      expect(controller.notificationSettings.enabledOtherPackages, isNull);
+      expect(
+        controller.notificationSettings.isPackageEnabled(
+          PushAppId.other,
+          'ru.oneme.app',
+        ),
+        isTrue,
+      );
+    });
+
+    test('смена выбора пакетов не включает выключенную категорию', () async {
+      await connect();
+      await controller.updateNotificationSettings(
+        controller.notificationSettings.copyWith(otherApps: false),
+      );
+
+      await controller.setOtherPackagesSelection(null);
+
+      expect(controller.notificationSettings.otherApps, isFalse);
+      expect(
+        controller.notificationSettings.isPackageEnabled(
+          PushAppId.other,
+          'ru.oneme.app',
+        ),
+        isFalse,
+      );
+    });
+
+    test('выключение категории сохраняет выбранные пакеты', () async {
+      await connect();
+      await controller.setOtherPackageEnabled(
+        'ru.oneme.app',
+        true,
+        availablePackages: <String>{},
+      );
+
+      await controller.setOtherAppsEnabled(false);
+
+      var settings = controller.notificationSettings;
+      expect(settings.otherApps, isFalse);
+      expect(settings.enabledOtherPackages, {'ru.oneme.app'});
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'ru.oneme.app'),
+        isFalse,
+      );
+
+      await controller.setOtherAppsEnabled(true);
+
+      settings = controller.notificationSettings;
+      expect(settings.otherApps, isTrue);
+      expect(settings.enabledOtherPackages, {'ru.oneme.app'});
+      expect(
+        settings.isPackageEnabled(PushAppId.other, 'ru.oneme.app'),
+        isTrue,
+      );
+    });
+
+    test('категория синхронизируется с явным списком appId', () async {
+      await connect();
+      await controller.setNotificationAppEnabled(PushAppId.telegram, true);
+      await controller.setOtherPackageEnabled(
+        'ru.oneme.app',
+        true,
+        availablePackages: <String>{},
+      );
+      expect(controller.notificationSettings.enabledAppIds, {
+        PushAppId.telegram,
+        PushAppId.other,
+      });
+
+      await controller.setOtherAppsEnabled(false);
+      expect(controller.notificationSettings.enabledAppIds, {
+        PushAppId.telegram,
+      });
+      expect(
+        controller.notificationSettings.isAppEnabled(PushAppId.other),
+        isFalse,
+      );
+    });
+
+    test('без подключения выбор пакета не сохраняется', () async {
+      final ok = await controller.setOtherPackageEnabled(
+        'ru.oneme.app',
+        true,
+        availablePackages: <String>{},
+      );
+
+      expect(ok, isFalse);
+      expect(controller.notificationSettings.enabledOtherPackages, isNull);
+      expect(
+        bridge.syncedSettings.where(
+          (settings) => settings.enabledOtherPackages != null,
+        ),
+        isEmpty,
+      );
+    });
   });
 
   test('начальные настройки: звонки и SMS выключены', () {

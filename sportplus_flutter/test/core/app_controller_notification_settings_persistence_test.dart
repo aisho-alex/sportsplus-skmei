@@ -71,6 +71,24 @@ void main() {
       expect(store.saveCalls, 0);
     });
 
+    test('initialize восстанавливает пакеты «прочих»', () async {
+      store.saved = stored.copyWith(
+        enabledOtherPackages: {'ru.oneme.app', 'com.example.bank'},
+      );
+
+      await initialize();
+
+      expect(controller.notificationSettings.enabledOtherPackages, {
+        'ru.oneme.app',
+        'com.example.bank',
+      });
+      expect(
+        controller.notificationSettings.isPackageEnabled(16, 'ru.oneme.app'),
+        isTrue,
+      );
+      expect(store.saveCalls, 0);
+    });
+
     test('без сохранённых данных остаются стартовые значения', () async {
       await initialize();
 
@@ -275,6 +293,75 @@ void main() {
 
       expect(controller.notificationSettings, changed);
       expect(store.saved, changed);
+    });
+
+    test('поздняя загрузка не затирает выбор пакета «прочих»', () async {
+      store.saved = const NotificationSettings(
+        enabled: true,
+        incomingCalls: false,
+        sms: false,
+        messengers: true,
+        otherApps: true,
+        vibration: false,
+        enabledOtherPackages: {'old.example.app'},
+      );
+      store.loadGate = Completer<void>();
+
+      controller = buildController();
+      final initialization = controller.initialize();
+      await pumpEventQueue();
+      await controller.connect(FakeTransport.device);
+      await pumpEventQueue();
+
+      final ok = await controller.setOtherPackageEnabled(
+        'new.example.app',
+        true,
+        availablePackages: <String>{},
+      );
+      expect(ok, isTrue);
+      expect(store.saved!.enabledOtherPackages, {'new.example.app'});
+
+      store.loadGate!.complete();
+      await initialization;
+
+      // Выбор пользователя победил, а остальные сохранённые поля вернулись.
+      final settings = controller.notificationSettings;
+      expect(settings.enabledOtherPackages, {'new.example.app'});
+      expect(settings.messengers, isTrue);
+      expect(settings.vibration, isFalse);
+      expect(store.saved, settings);
+    });
+
+    test('поздняя загрузка не затирает режим «все прочие»', () async {
+      store.saved = const NotificationSettings(
+        enabled: true,
+        incomingCalls: false,
+        sms: false,
+        messengers: true,
+        otherApps: true,
+        vibration: true,
+        enabledOtherPackages: {'old.example.app'},
+      );
+      store.loadGate = Completer<void>();
+
+      controller = buildController();
+      final initialization = controller.initialize();
+      await pumpEventQueue();
+      await controller.connect(FakeTransport.device);
+      await pumpEventQueue();
+
+      // Пользователь выбирает пакет, затем возвращается к режиму «все».
+      await controller.setOtherPackageEnabled(
+        'new.example.app',
+        true,
+        availablePackages: <String>{},
+      );
+      await controller.setOtherPackagesSelection(null);
+      store.loadGate!.complete();
+      await initialization;
+
+      expect(controller.notificationSettings.enabledOtherPackages, isNull);
+      expect(store.saved!.enabledOtherPackages, isNull);
     });
   });
 }

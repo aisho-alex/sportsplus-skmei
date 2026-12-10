@@ -140,5 +140,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Список приложений для выбора в «Прочих» уведомлениях.
+             Без QUERY_ALL_PACKAGES видны только пакеты с launcher-активностью. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
     </queries>
 </manifest>

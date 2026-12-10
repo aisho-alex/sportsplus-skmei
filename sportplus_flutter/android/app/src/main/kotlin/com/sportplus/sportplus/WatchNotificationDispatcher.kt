@@ -10,10 +10,17 @@ object WatchNotificationDispatcher {
             return
         }
         val appId = event["appId"] as? Int ?: return
+        val packageName = event["packageName"] as? String
         val runtime = WatchConnectionRuntime.get(context)
-        if (!runtime.store.notificationSettings().allows(appId)) {
-            Log.i("WatchBle", "notification filtered appId=$appId")
-            postDiagnostic(event, "filtered")
+        val settings = runtime.store.notificationSettings()
+        if (!settings.allows(appId, packageName)) {
+            val reason = if (settings.isAppEnabled(appId)) "package" else "category"
+            Log.i(
+                "WatchBle",
+                "notification filtered appId=$appId package=${packageName ?: "-"} " +
+                    "reason=$reason",
+            )
+            postDiagnostic(event, "filtered", filterReason = reason)
             return
         }
         runtime.sendNotification(
@@ -38,12 +45,14 @@ object WatchNotificationDispatcher {
         source: Map<String, Any?>,
         status: String,
         error: String? = null,
+        filterReason: String? = null,
     ) {
         val event = HashMap(source)
         event["title"] = ""
         event["text"] = ""
         event["dispatchStatus"] = status
         error?.let { event["error"] = it }
+        filterReason?.let { event["filterReason"] = it }
         NotificationEventHub.post(event)
     }
 }

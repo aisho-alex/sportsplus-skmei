@@ -35,6 +35,7 @@ class AndroidNotification {
     this.contentHash,
     this.dispatchStatus,
     this.error,
+    this.filterReason,
   });
 
   /// Код приложения-источника, 0..16 — константы [PushAppId].
@@ -70,6 +71,11 @@ class AndroidNotification {
   final String? dispatchStatus;
   final String? error;
 
+  /// Причина фильтрации для [dispatchStatus] `filtered`: `category` —
+  /// выключена категория, `package` — пакет не выбран в «Прочих».
+  /// У старых событий причины может не быть.
+  final String? filterReason;
+
   factory AndroidNotification.fromMap(Map<Object?, Object?> map) {
     return AndroidNotification(
       appId: map['appId'] as int,
@@ -85,6 +91,7 @@ class AndroidNotification {
       contentHash: map['contentHash'] as String?,
       dispatchStatus: map['dispatchStatus'] as String?,
       error: map['error'] as String?,
+      filterReason: map['filterReason'] as String?,
     );
   }
 
@@ -92,6 +99,38 @@ class AndroidNotification {
   String toString() =>
       'AndroidNotification(appId: $appId, package: $packageName, '
       'title: $title, dropped: $dropped)';
+}
+
+/// Приложение, доступное для выбора в категории «Прочие».
+class NotificationAppInfo {
+  const NotificationAppInfo({
+    required this.packageName,
+    required this.label,
+    required this.appId,
+  });
+
+  factory NotificationAppInfo.fromMap(Map<Object?, Object?> map) {
+    final packageName = map['packageName'] as String? ?? '';
+    return NotificationAppInfo(
+      packageName: packageName,
+      label: map['label'] as String? ?? packageName,
+      appId: map['appId'] as int? ?? PushAppId.other,
+    );
+  }
+
+  /// Android package name источника уведомлений.
+  final String packageName;
+
+  /// Человекочитаемое название приложения из PackageManager.
+  final String label;
+
+  /// Код Sports+, в который мост отображает пакет; для «прочих» — 16.
+  final int appId;
+
+  @override
+  String toString() =>
+      'NotificationAppInfo(package: $packageName, label: $label, '
+      'appId: $appId)';
 }
 
 /// Typed-контракт источника системных уведомлений для контроллера.
@@ -107,6 +146,9 @@ abstract interface class NotificationBridge {
 
   /// Открывает системный экран «Доступ к уведомлениям».
   Future<void> openNotificationAccessSettings();
+
+  /// Приложения с launcher-активностью для выбора в «Прочих».
+  Future<List<NotificationAppInfo>> listNotificationApps();
 
   Future<void> syncSettings(NotificationSettings settings);
 }
@@ -146,6 +188,21 @@ class AndroidNotificationBridge implements NotificationBridge {
   Future<void> openNotificationAccessSettings() =>
       _method.invokeMethod<void>('openNotificationAccessSettings');
 
+  /// Загружает launchable-приложения, сгруппированные нативным мостом.
+  ///
+  /// Пустой ответ (и `null` от платформы) означает, что список недоступен.
+  @override
+  Future<List<NotificationAppInfo>> listNotificationApps() async {
+    final raw = await _method.invokeMethod<List<Object?>>(
+      'listNotificationApps',
+    );
+    if (raw == null) return const <NotificationAppInfo>[];
+    return <NotificationAppInfo>[
+      for (final item in raw)
+        if (item is Map) NotificationAppInfo.fromMap(item),
+    ];
+  }
+
   @override
   Future<void> syncSettings(NotificationSettings settings) =>
       _method.invokeMethod<void>('syncNotificationSettings', <String, Object?>{
@@ -157,6 +214,9 @@ class AndroidNotificationBridge implements NotificationBridge {
         'enabledAppIds': settings.enabledAppIds == null
             ? null
             : (settings.enabledAppIds!.toList()..sort()),
+        'enabledOtherPackages': settings.enabledOtherPackages == null
+            ? null
+            : (settings.enabledOtherPackages!.toList()..sort()),
       });
 
   /// Просит нативную сторону перепроверить READ_PHONE_STATE/READ_CALL_LOG

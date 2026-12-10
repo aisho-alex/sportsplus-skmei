@@ -70,6 +70,12 @@ class WatchNativeStore(context: Context) {
         } else {
             editor.putStringSet(KEY_ENABLED_APP_IDS, appIds.map(Int::toString).toSet())
         }
+        val otherPackages = settings.enabledOtherPackages
+        if (otherPackages == null) {
+            editor.remove(KEY_ENABLED_OTHER_PACKAGES)
+        } else {
+            editor.putStringSet(KEY_ENABLED_OTHER_PACKAGES, otherPackages.toSet())
+        }
         editor.apply()
     }
 
@@ -83,6 +89,14 @@ class WatchNativeStore(context: Context) {
         enabledAppIds = if (preferences.contains(KEY_ENABLED_APP_IDS)) {
             preferences.getStringSet(KEY_ENABLED_APP_IDS, emptySet())
                 ?.mapNotNull(String::toIntOrNull)
+                ?.toSet()
+                ?: emptySet()
+        } else {
+            null
+        },
+        // getStringSet возвращает внутренний набор SharedPreferences — копируем.
+        enabledOtherPackages = if (preferences.contains(KEY_ENABLED_OTHER_PACKAGES)) {
+            preferences.getStringSet(KEY_ENABLED_OTHER_PACKAGES, emptySet())
                 ?.toSet()
                 ?: emptySet()
         } else {
@@ -164,6 +178,7 @@ class WatchNativeStore(context: Context) {
         const val KEY_MESSENGERS = "messengers"
         const val KEY_OTHER_APPS = "other_apps"
         const val KEY_ENABLED_APP_IDS = "enabled_app_ids"
+        const val KEY_ENABLED_OTHER_PACKAGES = "enabled_other_packages"
         const val KEY_ASSOCIATION_ID = "association_id"
         const val KEY_ONE_TIME_TRIGGER = "one_time_trigger_"
         const val KEY_ONE_TIME_FRAME = "one_time_frame_"

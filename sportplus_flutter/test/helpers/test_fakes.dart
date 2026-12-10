@@ -21,6 +21,12 @@ class FakeNotificationBridge implements NotificationBridge {
   int openSettingsCalls = 0;
   final syncedSettings = <NotificationSettings>[];
 
+  /// Ответ [listNotificationApps]; тест может подставить свои приложения.
+  List<NotificationAppInfo> notificationApps = const <NotificationAppInfo>[];
+  Object? listAppsError;
+  Completer<void>? listAppsGate;
+  int listAppsCalls = 0;
+
   void emit(AndroidNotification notification) => _controller.add(notification);
 
   Future<void> close() => _controller.close();
@@ -38,6 +44,16 @@ class FakeNotificationBridge implements NotificationBridge {
   @override
   Future<void> openNotificationAccessSettings() async {
     openSettingsCalls++;
+  }
+
+  @override
+  Future<List<NotificationAppInfo>> listNotificationApps() async {
+    listAppsCalls++;
+    final gate = listAppsGate;
+    if (gate != null) await gate.future;
+    final error = listAppsError;
+    if (error != null) throw error;
+    return List.of(notificationApps);
   }
 
   @override
@@ -222,6 +238,7 @@ AndroidNotification systemNotification({
   String? contentHash,
   String? dispatchStatus,
   String? error,
+  String? filterReason,
 }) {
   return AndroidNotification(
     appId: appId,
@@ -235,6 +252,7 @@ AndroidNotification systemNotification({
     contentHash: contentHash,
     dispatchStatus: dispatchStatus,
     error: error,
+    filterReason: filterReason,
   );
 }
 

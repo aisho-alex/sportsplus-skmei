@@ -58,4 +58,69 @@ class NativeNotificationSettingsTest {
         val settings = NativeNotificationSettings()
         (0..16).forEach { assertFalse(settings.allows(it)) }
     }
+
+    @Test
+    fun `other package allowlist admits only listed packages`() {
+        val settings = NativeNotificationSettings(
+            otherApps = true,
+            enabledOtherPackages = setOf("org.example.one"),
+        )
+        assertTrue(settings.allows(NotificationAppIds.OTHER, "org.example.one"))
+        assertFalse(settings.allows(NotificationAppIds.OTHER, "org.example.two"))
+        assertFalse(settings.allows(NotificationAppIds.OTHER))
+    }
+
+    @Test
+    fun `null other package selection admits every other app`() {
+        val settings = NativeNotificationSettings(otherApps = true)
+        assertTrue(settings.allows(NotificationAppIds.OTHER, "org.example.one"))
+        assertTrue(settings.allows(NotificationAppIds.OTHER, "com.example.another"))
+        assertTrue(settings.allows(NotificationAppIds.OTHER))
+    }
+
+    @Test
+    fun `empty other package selection admits no other app`() {
+        val settings = NativeNotificationSettings(
+            otherApps = true,
+            enabledOtherPackages = emptySet(),
+        )
+        assertFalse(settings.allows(NotificationAppIds.OTHER, "org.example.one"))
+        assertFalse(settings.allows(NotificationAppIds.OTHER))
+    }
+
+    @Test
+    fun `disabled other category overrides package allowlist`() {
+        val settings = NativeNotificationSettings(
+            otherApps = false,
+            enabledOtherPackages = setOf("org.example.one"),
+        )
+        assertFalse(settings.allows(NotificationAppIds.OTHER, "org.example.one"))
+    }
+
+    @Test
+    fun `package selection leaves categorized appIds unchanged`() {
+        val settings = NativeNotificationSettings(
+            incomingCalls = true,
+            sms = true,
+            messengers = true,
+            otherApps = false,
+            enabledOtherPackages = emptySet(),
+        )
+        assertTrue(settings.allows(NotificationAppIds.INCOMING_CALL, "sportplus.telephony.call"))
+        assertTrue(settings.allows(NotificationAppIds.SMS, "com.example.sms"))
+        (2..15).forEach { assertTrue(settings.allows(it, "org.example.$it")) }
+        assertFalse(settings.allows(NotificationAppIds.OTHER, "org.example.other"))
+    }
+
+    @Test
+    fun `explicit appId selection still gates other apps`() {
+        val settings = NativeNotificationSettings(
+            messengers = false,
+            otherApps = true,
+            enabledAppIds = setOf(NotificationAppIds.TELEGRAM),
+            enabledOtherPackages = setOf("org.example.one"),
+        )
+        assertTrue(settings.allows(NotificationAppIds.TELEGRAM, "org.telegram.messenger"))
+        assertFalse(settings.allows(NotificationAppIds.OTHER, "org.example.one"))
+    }
 }

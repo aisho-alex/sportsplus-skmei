@@ -1,20 +1,44 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sportplus/core/app_controller.dart';
+import 'package:sportplus/core/models/notification_settings.dart';
+import 'package:sportplus/core/notifications/android_notification_bridge.dart';
 import 'package:sportplus/core/protocol/push_messages.dart';
 import 'package:sportplus/ui/pages/notifications_page.dart';
 
 import '../helpers/test_fakes.dart';
+
+const _bankApp = NotificationAppInfo(
+  packageName: 'ru.bank.app',
+  label: 'Банк',
+  appId: PushAppId.other,
+);
+
+const _maxApp = NotificationAppInfo(
+  packageName: 'com.example.max',
+  label: 'MAX',
+  appId: PushAppId.other,
+);
+
+const _chatApp = NotificationAppInfo(
+  packageName: 'com.example.chat',
+  label: 'Чужой чат',
+  appId: PushAppId.weChat,
+);
 
 void main() {
   Future<AppController> pumpPage(
     WidgetTester tester, {
     FakeNotificationBridge? bridge,
     FakeTransport? transport,
+    FakeNotificationSettingsStore? store,
   }) async {
     final controller = AppController(
       transport: transport ?? FakeTransport(),
       notificationBridge: bridge,
+      notificationSettingsStore: store,
       clock: () => DateTime(2026, 12, 2, 10, 30),
     )..initialize();
     tester.view.physicalSize = const Size(420, 1400);
@@ -39,6 +63,27 @@ void main() {
     return controller;
   }
 
+  Future<void> connect(WidgetTester tester, AppController controller) async {
+    await controller.connect(FakeTransport.device);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openOtherApps(WidgetTester tester) async {
+    final tile = find.text('Список прочих приложений');
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+  }
+
+  Finder otherSwitch(String title) =>
+      find.widgetWithText(SwitchListTile, title);
+
+  Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('без моста карточка честно сообщает об отсутствии источника', (
     tester,
   ) async {
@@ -46,6 +91,7 @@ void main() {
 
     expect(find.textContaining('только на Android'), findsOneWidget);
     expect(find.text('Открыть настройки доступа'), findsNothing);
+    expect(find.text('Список прочих приложений'), findsNothing);
   });
 
   testWidgets('с мостом показывает статус доступа и назначение службы', (
@@ -108,8 +154,7 @@ void main() {
     addTearDown(bridge.close);
     final controller = await pumpPage(tester, bridge: bridge);
 
-    await controller.connect(FakeTransport.device);
-    await tester.pumpAndSettle();
+    await connect(tester, controller);
 
     SwitchListTile tileFor(String title) => tester
         .widgetList<SwitchListTile>(find.byType(SwitchListTile))
@@ -137,8 +182,7 @@ void main() {
     addTearDown(bridge.close);
     final controller = await pumpPage(tester, bridge: bridge);
 
-    await controller.connect(FakeTransport.device);
-    await tester.pumpAndSettle();
+    await connect(tester, controller);
 
     final tile = find.widgetWithText(SwitchListTile, 'Прочие приложения');
     expect(tile, findsOneWidget);
@@ -148,6 +192,8 @@ void main() {
     await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(controller.notificationSettings.otherApps, isTrue);
+    // Выбор пакетов не задан — действует старый режим «все прочие».
+    expect(controller.notificationSettings.enabledOtherPackages, isNull);
     // Мессенджеры при этом остаются выключенными — категории разделены.
     expect(controller.notificationSettings.messengers, isFalse);
 
@@ -159,8 +205,7 @@ void main() {
       'при подключении', (tester) async {
     final controller = await pumpPage(tester);
 
-    await controller.connect(FakeTransport.device);
-    await tester.pumpAndSettle();
+    await connect(tester, controller);
 
     final switches = tester
         .widgetList<SwitchListTile>(find.byType(SwitchListTile))
@@ -182,8 +227,7 @@ void main() {
     final bridge = FakeNotificationBridge()..accessGranted = true;
     addTearDown(bridge.close);
     final controller = await pumpPage(tester, bridge: bridge);
-    await controller.connect(FakeTransport.device);
-    await tester.pumpAndSettle();
+    await connect(tester, controller);
 
     await tester.ensureVisible(find.text('Выбор приложений'));
     await tester.tap(find.text('Выбор приложений'));
@@ -201,6 +245,385 @@ void main() {
     expect(
       controller.notificationSettings.isAppEnabled(PushAppId.weChat),
       isFalse,
+    );
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('«Остальные приложения» убраны из фиксированного списка', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()..accessGranted = true;
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+
+    expect(find.text('Остальные приложения'), findsNothing);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('блок «прочих» показывает только приложения с appId 16', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp, _chatApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+
+    await openOtherApps(tester);
+
+    expect(find.text('Банк'), findsOneWidget);
+    expect(find.text('MAX'), findsOneWidget);
+    expect(find.text('Чужой чат'), findsNothing);
+    expect(find.text('ru.bank.app'), findsOneWidget);
+    expect(bridge.listAppsCalls, 1);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('поиск фильтрует по названию и package name', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    final search = find.byType(TextField);
+    await tester.ensureVisible(search);
+    await tester.enterText(search, 'банк');
+    await tester.pumpAndSettle();
+    expect(find.text('Банк'), findsOneWidget);
+    expect(find.text('MAX'), findsNothing);
+
+    await tester.enterText(search, 'com.example.max');
+    await tester.pumpAndSettle();
+    expect(find.text('MAX'), findsOneWidget);
+    expect(find.text('Банк'), findsNothing);
+
+    await tester.enterText(search, 'нет такого');
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Ничего не найдено по запросу «нет такого».'),
+      findsOneWidget,
+    );
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('выключение одного приложения в режиме «все» материализует '
+      'явный список', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    expect(controller.notificationSettings.enabledOtherPackages, isNull);
+    expect(tester.widget<SwitchListTile>(otherSwitch('Банк')).value, isTrue);
+
+    await tapVisible(tester, otherSwitch('Банк'));
+
+    expect(controller.notificationSettings.enabledOtherPackages, {
+      'com.example.max',
+    });
+    expect(controller.notificationSettings.otherApps, isTrue);
+    expect(tester.widget<SwitchListTile>(otherSwitch('Банк')).value, isFalse);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('включение одного приложения при пустом выборе добавляет '
+      'только его', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Ничего'));
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+    expect(tester.widget<SwitchListTile>(otherSwitch('Банк')).value, isFalse);
+
+    await tapVisible(tester, otherSwitch('Банк'));
+    expect(controller.notificationSettings.enabledOtherPackages, {
+      'ru.bank.app',
+    });
+    expect(controller.notificationSettings.otherApps, isTrue);
+    expect(
+      controller.notificationSettings.isAppEnabled(PushAppId.other),
+      isTrue,
+    );
+
+    await tapVisible(tester, otherSwitch('MAX'));
+    expect(controller.notificationSettings.enabledOtherPackages, {
+      'ru.bank.app',
+      'com.example.max',
+    });
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('«Все» возвращает режим всех прочих приложений', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Ничего'));
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Все'));
+    expect(controller.notificationSettings.enabledOtherPackages, isNull);
+    expect(tester.widget<SwitchListTile>(otherSwitch('Банк')).value, isTrue);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('пустой выбор показывает предупреждение, «Все» его убирает', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    final parent = find.widgetWithText(SwitchListTile, 'Прочие приложения');
+    await tapVisible(tester, parent);
+    expect(controller.notificationSettings.otherApps, isTrue);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Ничего'));
+
+    expect(
+      find.textContaining('Ни одно прочее приложение не выбрано'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Ни одно приложение не выбрано — уведомления не передаются'),
+      findsOneWidget,
+    );
+    expect(controller.notificationSettings.otherApps, isTrue);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Все'));
+
+    expect(find.textContaining('Ни одно прочее приложение'), findsNothing);
+    expect(
+      find.textContaining('Выбраны все прочие приложения'),
+      findsOneWidget,
+    );
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('родительский тумблер сохраняет выбор пакетов', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    await tapVisible(tester, find.widgetWithText(TextButton, 'Ничего'));
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+
+    final parent = find.widgetWithText(SwitchListTile, 'Прочие приложения');
+    expect(controller.notificationSettings.otherApps, isFalse);
+    await tapVisible(tester, parent);
+    expect(controller.notificationSettings.otherApps, isTrue);
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+
+    await tapVisible(tester, parent);
+    expect(controller.notificationSettings.otherApps, isFalse);
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('во время загрузки показывается индикатор', (tester) async {
+    final gate = Completer<void>();
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp]
+      ..listAppsGate = gate;
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+
+    final tile = find.text('Список прочих приложений');
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Загрузка приложений…'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Загрузка приложений…'), findsNothing);
+    expect(find.text('Банк'), findsOneWidget);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('ошибка загрузки: сообщение и повторная попытка', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..listAppsError = StateError('нет доступа');
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    expect(
+      find.textContaining('Не удалось загрузить список приложений'),
+      findsOneWidget,
+    );
+    expect(find.text('Повторить'), findsOneWidget);
+
+    bridge
+      ..listAppsError = null
+      ..notificationApps = const [_bankApp];
+    await tapVisible(tester, find.text('Повторить'));
+
+    expect(find.textContaining('Не удалось загрузить'), findsNothing);
+    expect(find.text('Банк'), findsOneWidget);
+    expect(bridge.listAppsCalls, 2);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('пустой ответ моста показывает сообщение', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_chatApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    expect(find.text('Приложения не найдены.'), findsOneWidget);
+    expect(find.text('Чужой чат'), findsNothing);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('ранее выбранный пакет без launcher-активности остаётся '
+      'отдельной строкой', (tester) async {
+    final store = FakeNotificationSettingsStore()
+      ..saved = const NotificationSettings(
+        enabled: true,
+        incomingCalls: false,
+        sms: false,
+        messengers: false,
+        otherApps: true,
+        vibration: true,
+        enabledOtherPackages: <String>{'ru.hidden.app'},
+      );
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp, _maxApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge, store: store);
+    await connect(tester, controller);
+    await openOtherApps(tester);
+
+    expect(find.text('ru.hidden.app'), findsOneWidget);
+    expect(
+      find.text('Пакет не найден среди запускаемых приложений'),
+      findsOneWidget,
+    );
+    expect(find.text('Выбрано: 1 из 3.'), findsOneWidget);
+
+    await tapVisible(tester, otherSwitch('ru.hidden.app'));
+    expect(controller.notificationSettings.enabledOtherPackages, isEmpty);
+    expect(find.text('ru.hidden.app'), findsNothing);
+
+    await controller.disconnect();
+    await tester.pump();
+  });
+
+  testWidgets('без подключения элементы выбора недоступны', (tester) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp];
+    addTearDown(bridge.close);
+    await pumpPage(tester, bridge: bridge);
+
+    await openOtherApps(tester);
+
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Все'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Ничего'))
+          .onPressed,
+      isNull,
+    );
+    expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+    expect(
+      tester.widget<SwitchListTile>(otherSwitch('Банк')).onChanged,
+      isNull,
+    );
+  });
+
+  testWidgets('при выключенных уведомлениях элементы выбора недоступны', (
+    tester,
+  ) async {
+    final bridge = FakeNotificationBridge()
+      ..accessGranted = true
+      ..notificationApps = const [_bankApp];
+    addTearDown(bridge.close);
+    final controller = await pumpPage(tester, bridge: bridge);
+    await connect(tester, controller);
+
+    await tapVisible(
+      tester,
+      find.widgetWithText(SwitchListTile, 'Уведомления на часах'),
+    );
+    expect(controller.notificationSettings.enabled, isFalse);
+
+    await openOtherApps(tester);
+
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Все'))
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<SwitchListTile>(otherSwitch('Банк')).onChanged,
+      isNull,
     );
 
     await controller.disconnect();
@@ -250,8 +673,7 @@ void main() {
       transport: transport,
     );
 
-    await controller.connect(FakeTransport.device);
-    await tester.pumpAndSettle();
+    await connect(tester, controller);
 
     final buttons = <String, int>{
       'WeChat': PushAppId.weChat,

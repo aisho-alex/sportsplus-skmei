@@ -8,7 +8,7 @@ with the **Sports+** protocol. Verified on **Skmei 1301**, which shows up as
 Sports+ / Wearfit apps: no cloud, no account, no ads — the watch connects to
 your phone directly over Bluetooth LE.
 
-Current version: **1.1.6+8**.
+Current version: **1.1.7+9**.
 
 ## Supported watches
 
@@ -29,9 +29,9 @@ Current version: **1.1.6+8**.
   values;
 - adding, editing, enabling and disabling alarms in the three watch slots,
   including one-time alarms on a selected date with automatic cleanup;
-- per-category and per-app notification settings; on Skmei 1301, Telegram, MAX
-  and other apps use the working WeChat channel; calls, SMS and system
-  notifications are supported;
+- per-category and per-app notification settings, including a selectable list of
+  specific "other" apps; on Skmei 1301, Telegram, MAX and other apps use the
+  working WeChat channel; calls, SMS and system notifications are supported;
 - diagnostic notification frames and a BLE exchange log;
 - foreground service keeping the connection alive after the Activity is
   minimized.
@@ -136,9 +136,12 @@ Dart codec parses watch responses. Closing an Activity only detaches the UI;
 reopening it restores the current state snapshot without dropping GATT.
 
 Calls, SMS and system notifications are filtered and sent by a native dispatcher
-through the same GATT queue. Flutter receives delivery diagnostics only. A link
-loss cancels the remaining frames of a message; old notifications are not queued
-for later delivery.
+through the same GATT queue. Flutter receives delivery diagnostics only. The
+selected "other" apps are stored natively and checked by package name before
+BLE delivery, so the filter still works after the UI is minimized or the Flutter
+process is restarted. The list is limited to apps with a launcher activity;
+previously selected packages are preserved. A link loss cancels the remaining
+frames of a message; old notifications are not queued for later delivery.
 
 On Android 12+, "Improve background connection" opens the system Companion
 Device association. On Android 13+, the app also observes watch presence so the
@@ -163,6 +166,7 @@ logged as "battery not provided" rather than `0 %`.
 ```bash
 dart analyze
 flutter test
+(cd android && ./gradlew :app:testDebugUnitTest)
 ```
 
 The suite covers the protocol, the controller, permissions, history, charts,

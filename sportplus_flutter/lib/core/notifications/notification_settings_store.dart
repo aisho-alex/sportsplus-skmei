@@ -32,7 +32,7 @@ class SharedPreferencesNotificationSettingsStore
 
   /// Версия схемы. Поля, добавленные в будущих версиях, получат значения
   /// по умолчанию при чтении старой записи.
-  static const int schemaVersion = 2;
+  static const int schemaVersion = 3;
 
   SharedPreferencesAsync? _preferences;
 
@@ -81,13 +81,27 @@ class SharedPreferencesNotificationSettingsStore
     final enabledAppIds = rawAppIds == null
         ? null
         : (rawAppIds as List<dynamic>).cast<int>().toSet();
+    final rawOtherPackages = json['enabledOtherPackages'];
+    if (rawOtherPackages != null &&
+        (rawOtherPackages is! List<dynamic> ||
+            rawOtherPackages.any(
+              (name) => name is! String || name.trim().isEmpty,
+            ))) {
+      throw const FormatException('Некорректный список прочих приложений');
+    }
+    // Отсутствие ключа — старый режим «все прочие»; пустой список —
+    // явный запрет всех пакетов.
+    final enabledOtherPackages = rawOtherPackages == null
+        ? null
+        : (rawOtherPackages as List<dynamic>).cast<String>().toSet();
     if (enabled == null &&
         incomingCalls == null &&
         sms == null &&
         messengers == null &&
         otherApps == null &&
         vibration == null &&
-        rawAppIds == null) {
+        rawAppIds == null &&
+        rawOtherPackages == null) {
       throw const FormatException(
         'В настройках уведомлений нет известных полей',
       );
@@ -107,6 +121,7 @@ class SharedPreferencesNotificationSettingsStore
       otherApps: otherApps ?? messengers ?? defaults.otherApps,
       vibration: vibration ?? defaults.vibration,
       enabledAppIds: enabledAppIds,
+      enabledOtherPackages: enabledOtherPackages,
     );
   }
 
@@ -124,6 +139,9 @@ class SharedPreferencesNotificationSettingsStore
         'vibration': settings.vibration,
         if (settings.enabledAppIds != null)
           'enabledAppIds': settings.enabledAppIds!.toList()..sort(),
+        if (settings.enabledOtherPackages != null)
+          'enabledOtherPackages': settings.enabledOtherPackages!.toList()
+            ..sort(),
       }),
     );
   }
